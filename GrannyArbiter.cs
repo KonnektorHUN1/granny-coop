@@ -1,0 +1,463 @@
+using System;
+using Il2Cpp;
+using UnityEngine;
+
+namespace GrannyCoop
+{
+    /// <summary>
+    /// Host only (v0.9.0): lets the host's Granny chase the guest.
+    ///
+    /// How the game's AI picks a victim (ISIL of build 26572705, Unity
+    /// 6000.0.68f1, see NOTES): sight is <c>grannySeePlayerTrigger</c>, a trigger
+    /// in front of her that sets <c>EnemyAIGranny.seePlayer</c> while anything
+    /// tagged "Player" is inside it. <c>followPlayer()</c> then writes
+    /// <c>target = player</c> and the NavMeshAgent walks to <c>target</c>.
+    /// <c>distance</c> (which decides the attack) is measured from her eye to
+    /// <c>playerPos</c>.
+    ///
+    /// The guest has no body on the host, so on its own she can never see or
+    /// follow it. This class does the same inside-the-trigger test for the guest
+    /// avatar and, while the guest is the player she should go for, points
+    /// <c>player</c> at a proxy that follows the guest. <c>playerPos</c> stays the
+    /// host's own, so the host's game never runs its catch on the guest's behalf
+    /// (that would kill the host); the guest's own client, whose local AI sees
+    /// the guest and now has Granny really arriving, plays the catch.
+    /// </summary>
+    internal sealed class GrannyArbiter
+    {
+        private EnemyAIGranny _ai;
+        private EnemyEye _eye;
+        private Transform _eyeT;
+        private float _seeRange;
+        private float _seeAngle;
+        private int _layerMask;
+        private Transform _origPlayer;
+        private Transform _origPlayerPos;
+        private Transform _proxyEye;
+        private GameObject _proxy;
+        private bool _focusGuest;
+        private float _holdUntil;
+        private float _logAccum;
+        private float _diagAccum;
+        private float _deadDiag;
+        private bool _bound;
+
+        public bool FocusGuest => _focusGuest;
+        public bool GuestHidden;   // v0.13.0: in a bed / coffin / car, set by the mod
+        public bool HostDead { get; private set; }
+
+        /// <summary>v0.10.0, host: the host was caught and the day end is held.
+        /// In single player Granny stays in her catch state until the new day;
+        /// here she has to go back to the house for the guest.</summary>
+        public void FreeGrannyAfterCatch(EnemyAIGranny ai)
+        {
+            if (ai == null) return;
+            try
+            {
+                var nav = ai.navComponent;
+                LoggerUtil.Log("COOP arbiter: freeing Granny after the host's catch: pos=" + ai.transform.position +
+                               " caught=" + ai.playerGetCaught + " attacking=" + ai.attackingPlayer +
+                               " hunt=" + ai.huntPlayer + " follow=" + ai.grannyIsFollow +
+                               " nav=" + (nav != null ? (nav.enabled + "/stopped=" + nav.isStopped) : "-") +
+                               " aiEnabled=" + ai.enabled);
+                // Her catch coroutine is still running and waits for the new
+                // day; it would keep the agent stopped. End it.
+                ai.StopAllCoroutines();
+                ai.playerGetCaught = false;
+                ai.attackingPlayer = false;
+                ai.GrannyGonnaSmack = false;
+                ai.playerNearGranny = false;
+                ai.seePlayer = false;
+                ai.huntPlayer = false;
+                ai.grannyIsFollow = false;
+                if (!ai.enabled) ai.enabled = true;
+                float speedBefore = nav != null ? nav.speed : -1f;
+                if (nav != null)
+                {
+                    if (!nav.enabled) nav.enabled = true;
+                    if (nav.isOnNavMesh) nav.isStopped = false;
+                    // Her catch coroutine sets the agent speed for the grab
+                    // and only the new day sets it back.
+                    nav.speed = ai.walkSpeed > 0.1f ? ai.walkSpeed : 1.5f;
+                }
+                try
+                {
+                    var anim = ai.animationHolder != null ? ai.animationHolder.GetComponent<Animation>() : null;
+                    if (anim != null) anim.CrossFade("Walk");
+                }
+                catch { }
+                ai.newNav();
+                LoggerUtil.Log("COOP arbiter: Granny freed, agent speed " + speedBefore.ToString("F2") + " -> " +
+                               (nav != null ? nav.speed.ToString("F2") : "-") + " walkSpeed=" + ai.walkSpeed +
+                               " target='" + (ai.target != null ? ai.target.name : "-") + "'");
+            }
+            catch (Exception e)
+            {
+                LoggerUtil.Log("COOP arbiter: freeing Granny FAILED: " + e.GetType().Name + ": " + e.Message);
+            }
+        }
+        public int Switches { get; private set; }
+        public bool GuestSeen { get; private set; }
+        public bool HostSeen { get; private set; }
+
+        private const float Hold = 4f;   // seconds a focus is kept once chosen
+
+        public void Reset()
+        {
+            Release("reset");
+            if (_proxy != null) { try { UnityEngine.Object.Destroy(_proxy); } catch { } }
+            _proxy = null;
+            _ai = null;
+            _eye = null; _eyeT = null;
+            _origPlayer = null;
+            _bound = false;
+        }
+
+        private bool Bind(EnemyAIGranny ai)
+        {
+            if (_bound && _ai == ai) return true;
+            _ai = ai;
+            _bound = false;
+            try
+            {
+                _origPlayer = ai.player;
+                _origPlayerPos = ai.playerPos;
+                // Sight is EnemyEye (ISIL, build 26572705): angle to the eye's
+                // forward under SeeAngle, distance under seeRange, then a
+                // Linecast on layerMask that must reach the player itself.
+                var eyes = UnityEngine.Object.FindObjectsByType<EnemyEye>(
+                    FindObjectsInactive.Include, FindObjectsSortMode.None);
+                _eye = eyes.Length > 0 ? eyes[0] : null;
+                if (_eye != null)
+                {
+                    _eyeT = _eye.myTransform != null ? _eye.myTransform : _eye.transform;
+                    _seeRange = _eye.seeRange;
+                    _seeAngle = _eye.SeeAngle;
+                    _layerMask = _eye.layerMask.value;
+                }
+                if (_proxy == null)
+                {
+                    _proxy = new GameObject("GrannyCoop_GuestTarget");
+                    var eye = new GameObject("eye");
+                    eye.transform.SetParent(_proxy.transform, false);
+                    eye.transform.localPosition = new Vector3(0f, 1.6f, 0f);
+                    _proxyEye = eye.transform;
+                }
+                _bound = _origPlayer != null && _eye != null;
+                string eyeTarget = "-";
+                try { if (_eye != null && _eye.target != null) eyeTarget = _eye.target.name; } catch { }
+                LoggerUtil.Log("COOP arbiter: bound player='" + (_origPlayer != null ? _origPlayer.name : "-") +
+                               "' playerPos='" + (ai.playerPos != null ? ai.playerPos.name : "-") +
+                               "' eyes=" + eyes.Length + " eye='" + (_eyeT != null ? _eyeT.name : "-") +
+                               "' seeRange=" + _seeRange + " seeAngle=" + _seeAngle +
+                               " layerMask=0x" + _layerMask.ToString("X") + " eyeTarget='" + eyeTarget + "'");
+            }
+            catch (Exception e)
+            {
+                LoggerUtil.Log("COOP arbiter bind FAILED: " + e.GetType().Name + ": " + e.Message);
+            }
+            return _bound;
+        }
+
+        /// <summary>EnemyEye's test for a body standing at <paramref name="feet"/>:
+        /// head or hips within range and angle, and nothing on the eye's layer
+        /// mask in between (the guest has no collider here, so a clear line is
+        /// the equivalent of the game's "the ray hit the player").</summary>
+        private bool InSight(Vector3 feet)
+        {
+            if (_eye == null || _eyeT == null) return false;
+            try { if (!_eye.isActiveAndEnabled) return false; } catch { return false; }
+            return Sees(feet + Vector3.up * 1.6f) || Sees(feet + Vector3.up * 0.9f);
+        }
+
+        private bool Sees(Vector3 p)
+        {
+            try
+            {
+                var from = _eyeT.position;
+                var d = p - from;
+                if (d.magnitude > _seeRange) return false;
+                if (Vector3.Angle(d, _eyeT.forward) > _seeAngle) return false;
+                return !Physics.Linecast(from, p, _layerMask);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Once per frame on the host, before the AI's FixedUpdate.</summary>
+        public void Tick(float dt, EnemyAIGranny ai, GameObject hostPlayer, RemoteAvatar guest, bool guestAlive,
+                         bool hostDead = false)
+        {
+            if (ai == null) return;
+            if (!Bind(ai)) return;
+            if (_killUntil > 0f) { TickKill(); if (Killing) return; }
+
+            bool guestOk = guest != null && guest.HasTarget && guestAlive && hostPlayer != null;
+            Vector3 guestFeet = guestOk ? guest.Target : Vector3.zero;
+
+            if (_proxy != null && guestOk)
+            {
+                _proxy.transform.position = guestFeet;
+                _proxy.transform.rotation = Quaternion.Euler(0f, guest.TargetYaw, 0f);
+            }
+
+            GuestSeen = guestOk && !GuestHidden && InSight(guestFeet);
+
+            // QA: while the host is dead, say whether she is going anywhere.
+            if (hostDead)
+            {
+                _deadDiag += dt;
+                if (_deadDiag >= 3f)
+                {
+                    _deadDiag = 0f;
+                    try
+                    {
+                        var nav = ai.navComponent;
+                        LoggerUtil.Log("COOP arbiter dead-diag: pos=" + ai.transform.position +
+                                       " target='" + (ai.target != null ? ai.target.name : "-") + "'" +
+                                       " nav=" + (nav != null ? ("en=" + nav.enabled + " stop=" + nav.isStopped +
+                                           " speed=" + nav.speed.ToString("F1") + " path=" + nav.hasPath +
+                                           " rem=" + nav.remainingDistance.ToString("F1") + " vel=" + nav.velocity.magnitude.ToString("F2") +
+                                           " dest=" + nav.destination) : "-") +
+                                       " caught=" + ai.playerGetCaught + " attack=" + ai.attackingPlayer +
+                                       " see=" + ai.seePlayer + " hunt=" + ai.huntPlayer + " moving=" + ai.GrannyMoving +
+                                       " wpStop=" + ai.waypointStop + " aiEn=" + ai.enabled);
+                    }
+                    catch (Exception e) { LoggerUtil.Log("COOP arbiter dead-diag FAILED: " + e.Message); }
+                }
+            }
+
+            // QA: when the guest is near her, say what the sight test saw.
+            _diagAccum += dt;
+            if (guestOk && _diagAccum >= 2f && _eyeT != null)
+            {
+                _diagAccum = 0f;
+                float d = Vector3.Distance(guestFeet, ai.transform.position);
+                if (d < 12f)
+                {
+                    try
+                    {
+                        var head = guestFeet + Vector3.up * 1.6f;
+                        var dir = head - _eyeT.position;
+                        RaycastHit hit;
+                        bool blocked = Physics.Linecast(_eyeT.position, head, out hit, _layerMask);
+                        string what = blocked && hit.collider != null ? hit.collider.name : "no";
+                        LoggerUtil.Log("COOP arbiter diag: guestDist=" + d.ToString("F1") + " seen=" + GuestSeen +
+                                       " eyeDist=" + dir.magnitude.ToString("F1") + "/" + _seeRange +
+                                       " angle=" + Vector3.Angle(dir, _eyeT.forward).ToString("F0") + "/" + _seeAngle +
+                                       " blocked=" + what + " hostSeen=" + HostSeen +
+                                       " seePlayer=" + ai.seePlayer + " focus=" + (_focusGuest ? "guest" : "host"));
+                    }
+                    catch (Exception e) { LoggerUtil.Log("COOP arbiter diag FAILED: " + e.Message); }
+                }
+            }
+            HostSeen = !hostDead && hostPlayer != null && hostPlayer.activeInHierarchy &&
+                       InSight(hostPlayer.transform.position);
+            HostDead = hostDead;
+
+            // Granny stunned, frozen or busy with a catch: leave the game alone.
+            bool busy;
+            try { busy = (!hostDead && ai.playerGetCaught) || ai.hitByArrow || ai.hitByGun || ai.hitByCar || ai.freeze || ai.hitByPepperStart; }
+            catch { busy = true; }
+
+            float now = Time.time;
+            bool want = _focusGuest;
+            if (!guestOk || busy)
+                want = false;
+            else if (GuestSeen && HostSeen)
+            {
+                if (now >= _holdUntil)
+                {
+                    var gp = ai.transform.position;
+                    want = (guestFeet - gp).sqrMagnitude < (hostPlayer.transform.position - gp).sqrMagnitude;
+                }
+            }
+            else if (GuestSeen) want = true;
+            else if (HostSeen && now >= _holdUntil) want = false;
+            else if (hostDead && !GuestSeen && now >= _holdUntil) want = false;
+
+            if (want != _focusGuest)
+            {
+                _focusGuest = want;
+                _holdUntil = now + Hold;
+                Switches++;
+                LoggerUtil.Log($"COOP arbiter: focus -> {(want ? "guest" : "host")} " +
+                               $"(guestSeen={GuestSeen} hostSeen={HostSeen} granny={ai.transform.position} " +
+                               $"guest={guestFeet})");
+            }
+
+            try
+            {
+                // The host is dead and waiting (v0.10.0): its body must not be
+                // seen or measured, so the eye's verdict on it is replaced by
+                // the guest's and the attack distance is taken to the guest.
+                if (hostDead)
+                {
+                    ai.seePlayer = GuestSeen;
+                    // Still walking to the host's body: pick a waypoint instead.
+                    if (!_focusGuest && ai.target == _origPlayer && !ai.playerGetCaught)
+                    {
+                        _renavAccum += dt;
+                        if (_renavAccum >= 1f)
+                        {
+                            _renavAccum = 0f;
+                            ai.GrannyGonnaSmack = false;
+                            ai.playerNearGranny = false;
+                            ai.newNav();
+                        }
+                    }
+                    if (_proxyEye != null && ai.playerPos != _proxyEye) ai.playerPos = _proxyEye;
+                }
+                else if (_origPlayerPos != null && ai.playerPos != _origPlayerPos)
+                    ai.playerPos = _origPlayerPos;
+
+                if (_focusGuest)
+                {
+                    if (ai.player != _proxy.transform) ai.player = _proxy.transform;
+                    // The trigger only fires for real "Player" bodies; report
+                    // the guest the way it would.
+                    if (GuestSeen) ai.seePlayer = true;
+                }
+                else if (ai.player != _origPlayer && _origPlayer != null)
+                {
+                    ai.player = _origPlayer;
+                    // A target still pointing at the proxy would keep her walking
+                    // to the guest after the focus went back.
+                    if (ai.target == _proxy.transform) ai.target = _origPlayer;
+                }
+            }
+            catch (Exception e)
+            {
+                _logAccum += dt;
+                if (_logAccum > 5f) { _logAccum = 0f; LoggerUtil.Log("COOP arbiter write FAILED: " + e.GetType().Name + ": " + e.Message); }
+            }
+        }
+
+        /// <summary>The guest was caught on its own client: drop it and let
+        /// Granny lose interest, as she does after a catch in single player.</summary>
+        /// <summary>v0.16.0: seconds Granny stays on a caught player (her grab and
+        /// the death animation) before she hunts again. Owner playtest: she
+        /// snapped back and went for the next player at once.</summary>
+        public const float KillSec = 9f;
+        private float _killUntil;
+        public bool Killing => Time.unscaledTime < _killUntil;
+
+        public void OnGuestCaught()
+        {
+            if (_ai == null) return;
+            bool wasFocus = _focusGuest;
+            Release("guest caught");
+            _killUntil = Time.unscaledTime + KillSec;
+            try
+            {
+                // Stand over the guest and strike, the way she does in her own catch.
+                _ai.seePlayer = false;
+                _ai.huntPlayer = false;
+                _ai.grannyIsFollow = false;
+                var nav = _ai.navComponent;
+                if (nav != null && nav.enabled && nav.isOnNavMesh) { nav.isStopped = true; nav.velocity = Vector3.zero; }
+                if (_proxy != null)
+                {
+                    var d = _proxy.transform.position - _ai.transform.position; d.y = 0f;
+                    if (d.sqrMagnitude > 0.01f) _ai.transform.rotation = Quaternion.LookRotation(d);
+                }
+                var anim = _ai.animationHolder != null ? _ai.animationHolder.GetComponent<Animation>() : null;
+                if (anim != null) anim.CrossFade("Hit");
+                LoggerUtil.Log("COOP arbiter: Granny finishes the guest (" + KillSec + " s)" + (wasFocus ? "" : " (was not chasing)"));
+            }
+            catch (Exception e) { LoggerUtil.Log("COOP arbiter kill hold FAILED: " + e.GetType().Name + ": " + e.Message); }
+        }
+
+        private void TickKill()
+        {
+            if (_ai == null || _killUntil <= 0f) return;
+            if (Time.unscaledTime < _killUntil)
+            {
+                try
+                {
+                    var nav = _ai.navComponent;
+                    if (nav != null && nav.enabled && nav.isOnNavMesh) { nav.isStopped = true; nav.velocity = Vector3.zero; }
+                    _ai.seePlayer = false;
+                }
+                catch { }
+                return;
+            }
+            _killUntil = 0f;
+            try
+            {
+                var nav = _ai.navComponent;
+                if (nav != null && nav.enabled && nav.isOnNavMesh) nav.isStopped = false;
+                _ai.attackingPlayer = false;
+                _ai.huntPlayer = false;
+                var anim = _ai.animationHolder != null ? _ai.animationHolder.GetComponent<Animation>() : null;
+                if (anim != null) anim.CrossFade("Walk");
+                _ai.newNav();
+                LoggerUtil.Log("COOP arbiter: kill over, Granny hunts again");
+            }
+            catch (Exception e) { LoggerUtil.Log("COOP arbiter kill release FAILED: " + e.Message); }
+        }
+
+        private void Release(string why)
+        {
+            if (_ai == null) { _focusGuest = false; return; }
+            try
+            {
+                if (_origPlayer != null)
+                {
+                    if (_ai.player != _origPlayer) _ai.player = _origPlayer;
+                    if (_proxy != null && _ai.target == _proxy.transform) _ai.target = _origPlayer;
+                }
+            }
+            catch { }
+            if (_focusGuest) LoggerUtil.Log("COOP arbiter: focus -> host (" + why + ")");
+            _focusGuest = false;
+        }
+
+        // ---- the dead host's body (v0.10.0) -----------------------------------
+        //
+        // Her own trigger (EnemyAIGranny.OnTriggerStay) sets target = player for
+        // anything tagged "Player", and the host's body lies next to her after
+        // the grab, so she kept "catching" it and stood still. While the host
+        // is dead and waiting, its body is not a Player for anyone.
+        private System.Collections.Generic.List<KeyValuePair> _untagged =
+            new System.Collections.Generic.List<KeyValuePair>();
+        private struct KeyValuePair { public GameObject Go; public string Tag; }
+        private float _renavAccum;
+
+        public void HideDeadHost(GameObject hostPlayer)
+        {
+            if (_untagged.Count > 0 || hostPlayer == null) return;
+            try
+            {
+                foreach (var t in hostPlayer.GetComponentsInChildren<Transform>(true))
+                {
+                    var go = t.gameObject;
+                    if (go.CompareTag("Player"))
+                    {
+                        _untagged.Add(new KeyValuePair { Go = go, Tag = "Player" });
+                        go.tag = "Untagged";
+                    }
+                }
+                LoggerUtil.Log("COOP arbiter: dead host body untagged (" + _untagged.Count + " objects)");
+            }
+            catch (Exception e) { LoggerUtil.Log("COOP arbiter: untag FAILED: " + e.Message); }
+        }
+
+        public void RestoreHostTags()
+        {
+            if (_untagged.Count == 0) return;
+            int n = 0;
+            foreach (var kv in _untagged)
+            {
+                try { if (kv.Go != null) { kv.Go.tag = kv.Tag; n++; } } catch { }
+            }
+            _untagged.Clear();
+            LoggerUtil.Log("COOP arbiter: host body tags restored (" + n + ")");
+        }
+
+        public string Status()
+        {
+            return "arb=" + (_bound ? (_focusGuest ? "guest" : "host") : "-") + (HostDead ? "(hostDead)" : "") +
+                   " arbSw=" + Switches + " gSeen=" + (GuestSeen ? 1 : 0) + " hSeen=" + (HostSeen ? 1 : 0);
+        }
+    }
+}
