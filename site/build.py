@@ -20,6 +20,7 @@ STATUSES = [
     ("broken", "Not working", "Not synced yet, or still in development.", 10),
 ]
 
+SHORT_TAB = {"synced": "Synced", "review": "Needs review", "buggy": "May be buggy", "broken": "Not working"}
 SHORT = {"synced": "Synced", "review": "Review", "buggy": "Buggy", "broken": "Not yet"}
 
 FEATURES = {
@@ -36,6 +37,7 @@ FEATURES = {
         ("Players", "Hiding spots", "Beds, coffins and the car. One player per spot."),
         ("Items", "Lantern and flashlight", "Each player takes their own. Held in the left hand, with real light."),
         ("Granny", "One Granny for both", "She sees and chases either player. The host runs her."),
+        ("Granny", "Granny hears both players", "Noises the guest makes, and things they knock over, alert Granny just like the host's do."),
         ("Death", "Shared death", "The caught player sees their death, then spectates the teammate. The day ends only when both are caught."),
         ("Lobby", "Lobby by IP", "Host or join by IP. Names, the host's settings and the intro carry over to the guest."),
         ("Network", "Resync and lag smoothing", "Every few seconds the game checks for anything out of sync and fixes it."),
@@ -53,13 +55,12 @@ FEATURES = {
         ("Death", "Spider, falling and explosion deaths", "Should work like Granny's catch, but nobody has tested them yet."),
         ("Network", "Play over the internet", "Tested on one PC and LAN. High ping may show rubber-banding."),
         ("Granny", "Granny spotting the guest", "The host emulates Granny's eyes for the guest, so it can differ slightly from single player."),
+        ("Players", "Placeholder player models", "Your friend shows up as a simple stand-in model for now, not a finished character."),
     ],
     "broken": [
         ("Death", "Revive", "Hold F next to a dead teammate. In development: locked off for now."),
-        ("Granny", "Granny hearing the guest", "Noises the guest makes do not alert Granny."),
-        ("World", "Sounds of the other player's objects", "You don't hear things your friend knocks over."),
+        ("World", "Hearing your friend's knocked-over objects", "Granny hears them, but the sound may not play for you."),
         ("Players", "More than 2 players", ""),
-        ("Game", "Other game versions", "Only the Steam version " + GAME_BUILD + "."),
     ],
 }
 
@@ -79,14 +80,21 @@ def summary_bar():
         n = len(FEATURES[key])
         pct = 100.0 * n / total
         segs.append(f'<span class="seg s-{key}" style="--w:{pct:.2f}%" title="{e(title)}: {n}"></span>')
-        legend.append(f'<li><i class="dot s-{key}"></i>{e(title)} <b>{n}</b></li>')
+        legend.append(f'<li><a href="#{key}" data-tab="{key}"><i class="dot s-{key}"></i>{e(title)} <b>{n}</b></a></li>')
     return total, "".join(segs), "".join(legend)
 
 
 def feature_groups():
-    out = []
-    for key, title, blurb, fill in STATUSES:
+    """The bat's tab buttons and one panel per status."""
+    tabs, panels = [], []
+    for i, (key, title, blurb, fill) in enumerate(STATUSES):
         items = FEATURES[key]
+        sel = "true" if i == 0 else "false"
+        tabs.append(
+            f'<button class="bat-tab" role="tab" id="tab-{key}" aria-controls="{key}" aria-selected="{sel}" tabindex="{0 if i == 0 else -1}">'
+            f'<svg class="splat" viewBox="0 0 200 100" aria-hidden="true"><use href="#splat"/></svg>'
+            f'<span class="drips" aria-hidden="true"><i></i><i></i><i></i></span>'
+            f'<span class="bt-label">{e(SHORT_TAB[key])}</span><span class="bt-count">{len(items)}</span></button>')
         rows = []
         for area, name, desc in items:
             d = f'<p>{e(desc)}</p>' if desc else ""
@@ -97,19 +105,20 @@ def feature_groups():
                 f'<div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-{key}" style="--fill:{fill}%"></span></div>'
                 f'<span class="tag t-{key}">{e(SHORT[key])}</span></div>'
                 f'</li>')
-        out.append(
-            f'<section class="group g-{key}" id="{key}">'
+        panels.append(
+            f'<section class="group g-{key}" id="{key}" role="tabpanel" aria-labelledby="tab-{key}">'
             f'<header class="group-head"><div><h3><i class="dot s-{key}"></i>{e(title)}</h3><p>{e(blurb)}</p></div>'
             f'<span class="count">{len(items)}</span></header>'
             f'<ul class="feats">{"".join(rows)}</ul></section>')
-    return out[0] + '<div class="stack">' + "".join(out[1:]) + "</div>"
+    return "".join(tabs), "".join(panels)
 
 
 total, segs, legend = summary_bar()
+TABS, PANELS = feature_groups()
 page = (pathlib.Path(__file__).parent / "template.html").read_text(encoding="utf-8")
 for k, v in {
     "{{DL}}": DL, "{{REL}}": REL, "{{GH}}": GH, "{{VERSION}}": VERSION, "{{GAME_BUILD}}": GAME_BUILD,
-    "{{TOTAL}}": str(total), "{{SEGS}}": segs, "{{LEGEND}}": legend, "{{GROUPS}}": feature_groups(),
+    "{{TOTAL}}": str(total), "{{SEGS}}": segs, "{{LEGEND}}": legend, "{{TABS}}": TABS, "{{PANELS}}": PANELS,
     "{{SYNCED}}": str(len(FEATURES["synced"])),
 }.items():
     page = page.replace(k, v)

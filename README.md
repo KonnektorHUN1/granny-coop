@@ -15,6 +15,15 @@ same on both screens.
 | Players | 2 (host + one guest) |
 | Connection | Steam friend invite (Steam P2P), or direct IP on UDP **47777** (LAN, Radmin VPN, ZeroTier, port forward) |
 
+## Requirements
+
+- **Granny on Steam, version v1.3.5 (buildid 26572705).** Other Steam builds and other
+  stores aren't supported yet; the installer checks this for you.
+- Windows 10 or 11, 64-bit.
+- Both players own Granny on Steam and install the mod.
+- Steam friends (for invites) or an IP the guest can reach (LAN, Radmin VPN, ZeroTier, UDP 47777).
+- Internet once, for the first launch.
+
 ## Install (one click)
 
 1. Download **[GrannyCoop-Setup.exe](https://github.com/KonnektorHUN1/granny-coop/releases/latest/download/GrannyCoop-Setup.exe)** from the [latest release](https://github.com/KonnektorHUN1/granny-coop/releases/latest).
@@ -72,6 +81,7 @@ page) into `Mods\`.
 - Hiding spots (beds, coffins, car), one player per spot
 - Lantern / flashlight: each player takes their own, held in the left hand with real light
 - Granny: one Granny for both, she sees and chases either player
+- Granny hears both players: the guest's noises and things they knock over alert her
 - Shared death: the caught player sees their death, then spectates the teammate
   ("Spectating: name"); the day only ends when both are caught
 - Lobby by IP, player names, host settings mirrored, intro for both
@@ -93,14 +103,13 @@ page) into `Mods\`.
 - Deaths other than Granny's catch: spider, falling, explosions (not tested yet)
 - Play over the internet with high ping (testing was done on one PC and LAN)
 - Granny noticing the guest (the host emulates her eyes for the guest)
+- Player models are placeholders: your friend is a simple stand-in model for now
 
 ### ⛔ Not working / in development
 
 - **Revive** (hold F next to a dead teammate): in development, locked off
-- Granny hearing the guest's noises
-- Sounds of objects the other player knocks over
+- Hearing the objects your friend knocks over yourself (Granny does hear them)
 - More than 2 players
-- Other Granny versions than Steam v1.3.5 (buildid 26572705)
 
 Found a bug? Open an [issue](https://github.com/KonnektorHUN1/granny-coop/issues) with what
 happened, who was host, and both players' `MelonLoader\Latest.log`.

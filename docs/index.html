@@ -93,12 +93,52 @@ h2.title{font-size:clamp(30px,4vw,42px);line-height:1.15;margin:10px 0 14px;font
 .sub{color:var(--muted);max-width:62ch;margin:0 0 44px;font-size:17px}
 
 /* status groups */
-.groups{display:grid;grid-template-columns:1fr 1fr;gap:22px}
 .group{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px 22px 10px;position:relative;overflow:hidden}
 .group::before{content:"";position:absolute;left:0;top:0;right:0;height:3px}
 .g-synced::before{background:var(--synced)} .g-review::before{background:var(--review)} .g-buggy::before{background:var(--buggy)} .g-broken::before{background:var(--broken)}
-.groups{align-items:start}
-.stack{display:grid;gap:22px}
+/* the bat: status tabs */
+.bat{position:relative;aspect-ratio:1000/124;margin:8px 0 64px;filter:drop-shadow(0 22px 30px rgba(0,0,0,.6))}
+.bat.hit{animation:thwack .38s cubic-bezier(.3,1.6,.5,1)}
+@keyframes thwack{0%{transform:rotate(0)}30%{transform:rotate(-1.4deg) translateY(-3px)}60%{transform:rotate(.6deg)}100%{transform:rotate(0)}}
+.bat-art{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.bat-tabs{position:absolute;left:37.5%;right:3.4%;top:11%;bottom:11%;display:grid;grid-template-columns:repeat(4,1fr)}
+.bat-tab{position:relative;appearance:none;border:0;background:none;cursor:pointer;padding:0 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#3b1f0e;font:inherit;transition:color .2s}
+.bat-tab+.bat-tab::before{content:"";position:absolute;left:0;top:18%;bottom:18%;width:2px;background:linear-gradient(#0000,rgba(59,31,14,.45),#0000)}
+.bt-label{position:relative;font-family:var(--mono);font-size:clamp(11px,1.45vw,17px);letter-spacing:.04em;line-height:1.1;text-align:center;text-shadow:0 1px 0 rgba(255,222,180,.35)}
+.bt-count{position:relative;font-family:var(--mono);font-size:clamp(14px,2.2vw,28px);line-height:1;text-shadow:0 1px 0 rgba(255,222,180,.35)}
+.bat-tab:hover{color:#6b1210}
+.splat{position:absolute;left:50%;top:50%;width:118%;height:150%;transform:translate(-50%,-50%) scale(0) rotate(-8deg);fill:#7d0c10;opacity:0;transition:transform .32s cubic-bezier(.2,1.5,.4,1),opacity .15s;filter:drop-shadow(0 0 1px #3a0405)}
+.bat-tab:nth-child(2) .splat{transform:translate(-50%,-50%) scale(0) rotate(170deg)}
+.bat-tab:nth-child(3) .splat{transform:translate(-50%,-50%) scale(0) rotate(12deg) scaleX(-1)}
+.bat-tab[aria-selected=true]{color:#fff1e6}
+.bat-tab[aria-selected=true] .bt-label,.bat-tab[aria-selected=true] .bt-count{text-shadow:0 1px 2px #2a0203}
+.bat-tab[aria-selected=true] .splat{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(-8deg)}
+.bat-tab:nth-child(2)[aria-selected=true] .splat{transform:translate(-50%,-50%) scale(1) rotate(170deg)}
+.bat-tab:nth-child(3)[aria-selected=true] .splat{transform:translate(-50%,-50%) scale(1) rotate(12deg) scaleX(-1)}
+.drips{position:absolute;left:0;right:0;top:100%;height:0;pointer-events:none}
+.drips i{position:absolute;top:-6px;width:7px;height:0;border-radius:0 0 6px 6px;background:linear-gradient(#7d0c10,#9d1418)}
+.drips i::after{content:"";position:absolute;left:50%;bottom:-6px;width:11px;height:11px;margin-left:-5.5px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:#9d1418;opacity:0}
+.drips i:nth-child(1){left:34%;--h:38px}.drips i:nth-child(2){left:52%;width:5px;--h:24px}.drips i:nth-child(3){left:63%;width:4px;--h:14px}
+.bat-tab[aria-selected=true] .drips i{animation:drip 1.6s .15s ease-in forwards}
+.bat-tab[aria-selected=true] .drips i:nth-child(2){animation-duration:2.3s;animation-delay:.35s}
+.bat-tab[aria-selected=true] .drips i:nth-child(3){animation-duration:1.2s;animation-delay:.5s}
+.bat-tab[aria-selected=true] .drips i::after{opacity:1;transition:opacity .2s .3s}
+@keyframes drip{0%{height:0}100%{height:var(--h)}}
+.bat-hint{margin:-46px 0 26px;font-size:13px;color:var(--dim);text-align:right}
+.group{animation:panelIn .35s ease-out}
+@keyframes panelIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.feats{display:grid;grid-template-columns:1fr 1fr;column-gap:40px}
+.feats .feat:nth-last-child(2):nth-child(odd){border-bottom:0}
+
+/* requirements */
+.reqs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.req{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;display:flex;gap:16px;align-items:flex-start}
+.req.key{grid-column:span 3;border-color:#5a2526;background:linear-gradient(135deg,#221516,#191415 60%)}
+.req .ic{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line2);background:var(--card2);display:grid;place-items:center;color:var(--red2)}
+.req .ic svg{width:22px;height:22px}
+.req h3{margin:0 0 4px;font-size:16.5px}
+.req p{margin:0;color:var(--muted);font-size:14.5px}
+.req .ver{display:inline-block;margin-top:10px;font-family:var(--mono);font-size:15px;color:var(--text);background:#0f0c0c;border:1px solid var(--line2);border-radius:8px;padding:4px 10px}
 .group-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .group-head h3{margin:0;font-size:19px;display:flex;align-items:center}
 .group-head p{margin:6px 0 0;font-size:14px;color:var(--muted)}
@@ -168,10 +208,23 @@ footer p{margin:0;max-width:70ch}
 @media (max-width:900px){
   .hero{padding:72px 0 64px}
   .hero .wrap,.two{grid-template-columns:1fr;gap:40px}
-  .groups,.faq{grid-template-columns:1fr}
+  .faq,.feats{grid-template-columns:1fr}
+  .feats .feat:nth-last-child(2):nth-child(odd){border-bottom:1px solid rgba(44,35,36,.7)}
+  .reqs{grid-template-columns:1fr}
+  .req.key{grid-column:auto}
   .steps{grid-template-columns:1fr}
   nav ul{display:none}
   nav .nav-dl{margin-left:auto}
+}
+@media (max-width:720px){
+  .bat{aspect-ratio:auto;margin:0 0 22px;filter:none}
+  .bat-art{position:relative;height:auto;aspect-ratio:1000/124;margin-bottom:14px;filter:drop-shadow(0 12px 18px rgba(0,0,0,.6))}
+  .bat-tabs{position:static;grid-template-columns:1fr 1fr;gap:10px}
+  .bat-tab{min-height:64px;border-radius:12px;background:linear-gradient(#c99a62,#9b6633);box-shadow:inset 0 -3px 0 rgba(0,0,0,.25);overflow:hidden}
+  .bat-tab+.bat-tab::before{display:none}
+  .bt-label{font-size:14px}.bt-count{font-size:20px}
+  .drips{display:none}
+  .bat-hint{display:none}
 }
 @media (max-width:520px){
   .feat p,.barrow{margin-left:0}
@@ -191,6 +244,7 @@ footer p{margin:0;max-width:70ch}
     </a>
     <ul>
       <li><a href="#status">What's synced</a></li>
+      <li><a href="#requirements">Requirements</a></li>
       <li><a href="#install">Install</a></li>
       <li><a href="#play">How to play</a></li>
       <li><a href="#faq">FAQ</a></li>
@@ -221,9 +275,9 @@ footer p{margin:0;max-width:70ch}
 
     <aside class="door" aria-labelledby="sync-h">
       <h2 id="sync-h">Sync status</h2>
-      <div class="big">15<small> / 30 features fully synced</small></div>
-      <div class="sumbar" role="img" aria-label="Feature status breakdown"><span class="seg s-synced" style="--w:50.00%" title="Fully synced: 15"></span><span class="seg s-review" style="--w:23.33%" title="Needs review: 7"></span><span class="seg s-buggy" style="--w:10.00%" title="Working, may be buggy: 3"></span><span class="seg s-broken" style="--w:16.67%" title="Not working: 5"></span></div>
-      <ul class="legend"><li><i class="dot s-synced"></i>Fully synced <b>15</b></li><li><i class="dot s-review"></i>Needs review <b>7</b></li><li><i class="dot s-buggy"></i>Working, may be buggy <b>3</b></li><li><i class="dot s-broken"></i>Not working <b>5</b></li></ul>
+      <div class="big">16<small> / 30 features fully synced</small></div>
+      <div class="sumbar" role="img" aria-label="Feature status breakdown"><span class="seg s-synced" style="--w:53.33%" title="Fully synced: 16"></span><span class="seg s-review" style="--w:23.33%" title="Needs review: 7"></span><span class="seg s-buggy" style="--w:13.33%" title="Working, may be buggy: 4"></span><span class="seg s-broken" style="--w:10.00%" title="Not working: 3"></span></div>
+      <ul class="legend"><li><a href="#synced" data-tab="synced"><i class="dot s-synced"></i>Fully synced <b>16</b></a></li><li><a href="#review" data-tab="review"><i class="dot s-review"></i>Needs review <b>7</b></a></li><li><a href="#buggy" data-tab="buggy"><i class="dot s-buggy"></i>Working, may be buggy <b>4</b></a></li><li><a href="#broken" data-tab="broken"><i class="dot s-broken"></i>Not working <b>3</b></a></li></ul>
       <div class="foot">Tested with two real game clients. <a href="#status">See every feature →</a></div>
     </aside>
   </div>
@@ -234,7 +288,69 @@ footer p{margin:0;max-width:70ch}
     <span class="kicker">What works</span>
     <h2 class="title">Everything that's synced, and what isn't yet</h2>
     <p class="sub">Each feature is in one of four groups. "Needs review" means it's built and passes the automated two-client tests, but players haven't confirmed it yet. Played it? Tell us what you saw in an <a href="https://github.com/KonnektorHUN1/granny-coop/issues">issue</a>.</p>
-    <div class="groups"><section class="group g-synced" id="synced"><header class="group-head"><div><h3><i class="dot s-synced"></i>Fully synced</h3><p>Tested by players. Works the same on both screens.</p></div><span class="count">15</span></header><ul class="feats"><li class="feat"><div class="feat-head"><span class="area">Players</span><h4>Movement and look direction</h4></div><p>You see your friend walk, crouch and look around in real time.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Doors and locks</h4></div><p>Every door opens, closes and locks for both, with the game&#x27;s own sounds.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Items</span><h4>Pick up, hold, drop</h4></div><p>Held items show in your friend&#x27;s hand. Dropped items fall smoothly on both screens.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Items</span><h4>Daily item layout</h4></div><p>The random spots items spawn in each day come from the host, so you both search the same house.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Knocked-over objects</h4></div><p>Paintings, plates, tables, lamps and boxes.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Using items at places</h4></div><p>For example the book at the altar.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>House mechanics</h4></div><p>Roof, microwave, kitchen counter door, guillotine, window, sewer hatch.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Car glovebox and doors</h4></div><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Sauna</h4></div><p>Door, lock and on/off switch.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Players</span><h4>Hiding spots</h4></div><p>Beds, coffins and the car. One player per spot.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Items</span><h4>Lantern and flashlight</h4></div><p>Each player takes their own. Held in the left hand, with real light.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Granny</span><h4>One Granny for both</h4></div><p>She sees and chases either player. The host runs her.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>Shared death</h4></div><p>The caught player sees their death, then spectates the teammate. The day ends only when both are caught.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Lobby</span><h4>Lobby by IP</h4></div><p>Host or join by IP. Names, the host&#x27;s settings and the intro carry over to the guest.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Network</span><h4>Resync and lag smoothing</h4></div><p>Every few seconds the game checks for anything out of sync and fixes it.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li></ul></section><div class="stack"><section class="group g-review" id="review"><header class="group-head"><div><h3><i class="dot s-review"></i>Needs review</h3><p>Built and passing the automated two-client tests. Waiting for players to confirm.</p></div><span class="count">7</span></header><ul class="feats"><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>First-person spectating</h4></div><p>See through your teammate&#x27;s eyes, with their held items in view.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Granny</span><h4>Granny finishes her kill</h4></div><p>The kill animation plays out before she goes after the other player.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Escape</span><h4>Joint escape</h4></div><p>Both players must be close. The cutscene plays on both screens at once and you stay connected.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Escape</span><h4>LEFT BEHIND</h4></div><p>If one player escapes while the other is dead, the game-over screen says who was left behind.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>Teammate&#x27;s body on the floor</h4></div><p>A dead teammate lies where they were caught.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Lobby</span><h4>Steam friend invites</h4></div><p>Invite through the Steam overlay and connect over Steam, no ports needed. Needs two PCs to confirm.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Escape</span><h4>Car and cellar escapes</h4></div><p>The front-door escape is tested; these two are not yet.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li></ul></section><section class="group g-buggy" id="buggy"><header class="group-head"><div><h3><i class="dot s-buggy"></i>Working, may be buggy</h3><p>Works, with known rough edges or cases nobody has tried yet.</p></div><span class="count">3</span></header><ul class="feats"><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>Spider, falling and explosion deaths</h4></div><p>Should work like Granny&#x27;s catch, but nobody has tested them yet.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-buggy" style="--fill:45%"></span></div><span class="tag t-buggy">Buggy</span></div></li><li class="feat"><div class="feat-head"><span class="area">Network</span><h4>Play over the internet</h4></div><p>Tested on one PC and LAN. High ping may show rubber-banding.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-buggy" style="--fill:45%"></span></div><span class="tag t-buggy">Buggy</span></div></li><li class="feat"><div class="feat-head"><span class="area">Granny</span><h4>Granny spotting the guest</h4></div><p>The host emulates Granny&#x27;s eyes for the guest, so it can differ slightly from single player.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-buggy" style="--fill:45%"></span></div><span class="tag t-buggy">Buggy</span></div></li></ul></section><section class="group g-broken" id="broken"><header class="group-head"><div><h3><i class="dot s-broken"></i>Not working</h3><p>Not synced yet, or still in development.</p></div><span class="count">5</span></header><ul class="feats"><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>Revive</h4></div><p>Hold F next to a dead teammate. In development: locked off for now.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-broken" style="--fill:10%"></span></div><span class="tag t-broken">Not yet</span></div></li><li class="feat"><div class="feat-head"><span class="area">Granny</span><h4>Granny hearing the guest</h4></div><p>Noises the guest makes do not alert Granny.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-broken" style="--fill:10%"></span></div><span class="tag t-broken">Not yet</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Sounds of the other player&#x27;s objects</h4></div><p>You don&#x27;t hear things your friend knocks over.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-broken" style="--fill:10%"></span></div><span class="tag t-broken">Not yet</span></div></li><li class="feat"><div class="feat-head"><span class="area">Players</span><h4>More than 2 players</h4></div><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-broken" style="--fill:10%"></span></div><span class="tag t-broken">Not yet</span></div></li><li class="feat"><div class="feat-head"><span class="area">Game</span><h4>Other game versions</h4></div><p>Only the Steam version v1.3.5 (buildid 26572705).</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-broken" style="--fill:10%"></span></div><span class="tag t-broken">Not yet</span></div></li></ul></section></div></div>
+    <div class="bat" id="bat">
+      <svg class="bat-art" viewBox="0 0 1000 124" aria-hidden="true">
+        <defs>
+          <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#e2b277"/><stop offset=".35" stop-color="#c48a4c"/><stop offset=".75" stop-color="#985f2c"/><stop offset="1" stop-color="#5e3615"/>
+          </linearGradient>
+          <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/>
+          </linearGradient>
+          <pattern id="tape" width="14" height="40" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
+            <rect width="14" height="40" fill="#1d1717"/><rect width="2" height="40" fill="#332a2a"/>
+          </pattern>
+          <clipPath id="batclip"><path d="M34 50 L205 50 C280 50 315 14 380 13 L958 12 C984 12 997 36 997 62 C997 88 984 112 958 112 L380 111 C315 110 280 74 205 74 L34 74 Z"/></clipPath>
+          <symbol id="splat" viewBox="0 0 200 100"><path d="M44 46c-8-14 6-28 22-22 4-13 23-17 31-6 9-11 27-8 31 5 13-7 29 0 27 15 15 2 19 19 6 27 7 12-6 23-19 18-4 13-23 15-31 6-11 9-29 6-33-7-13 4-27-5-25-17-13-4-12-19 1-23z"/><path d="M150 50l38-12-30 22zM46 60L6 74l36-22zM98 20L92-2l14 22z"/><circle cx="16" cy="28" r="5"/><circle cx="186" cy="22" r="4.5"/><circle cx="178" cy="82" r="6"/><circle cx="26" cy="86" r="3.5"/><circle cx="112" cy="6" r="3"/><circle cx="164" cy="8" r="2.5"/><circle cx="6" cy="52" r="2.5"/><circle cx="132" cy="96" r="3"/></symbol>
+        </defs>
+        <ellipse cx="26" cy="62" rx="20" ry="28" fill="#6e4019"/>
+        <ellipse cx="24" cy="58" rx="12" ry="18" fill="#a06a35" opacity=".6"/>
+        <g clip-path="url(#batclip)">
+          <rect width="1000" height="124" fill="url(#wood)"/>
+          <g fill="none" stroke="#5b3313" stroke-opacity=".28" stroke-width="1.4">
+            <path d="M380 30 C520 26 700 34 990 28"/><path d="M360 48 C540 44 760 54 995 46"/><path d="M420 78 C600 72 800 86 995 80"/><path d="M390 96 C560 92 780 100 990 98"/><path d="M640 22 c40 4 60 14 120 10"/>
+          </g>
+          <rect x="40" y="40" width="170" height="44" fill="url(#tape)"/>
+          <rect width="1000" height="124" fill="url(#shine)"/>
+          <g fill="#6d0a0e" opacity=".85">
+            <path d="M318 44c8-5 18 1 15 9 8 2 9 11 2 14 1 8-8 11-13 6-6 5-16 0-13-8-8-3-5-14 3-14-3-5 2-9 6-7z"/>
+            <circle cx="350" cy="30" r="3.5"/><circle cx="356" cy="92" r="3"/><circle cx="986" cy="58" r="4"/><circle cx="978" cy="38" r="2.5"/><circle cx="880" cy="106" r="2.5"/><circle cx="700" cy="17" r="2"/>
+            <circle cx="290" cy="58" r="2.5" opacity=".7"/>
+          </g>
+        </g>
+        <path d="M920 111 c2 6 1 10-1 13 M948 110 c1 4 1 7-1 9" stroke="#7d0c10" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+        <circle cx="919" cy="124" r="3.4" fill="#8e1014"/>
+      </svg>
+      <div class="bat-tabs" role="tablist" aria-label="Feature status"><button class="bat-tab" role="tab" id="tab-synced" aria-controls="synced" aria-selected="true" tabindex="0"><svg class="splat" viewBox="0 0 200 100" aria-hidden="true"><use href="#splat"/></svg><span class="drips" aria-hidden="true"><i></i><i></i><i></i></span><span class="bt-label">Synced</span><span class="bt-count">16</span></button><button class="bat-tab" role="tab" id="tab-review" aria-controls="review" aria-selected="false" tabindex="-1"><svg class="splat" viewBox="0 0 200 100" aria-hidden="true"><use href="#splat"/></svg><span class="drips" aria-hidden="true"><i></i><i></i><i></i></span><span class="bt-label">Needs review</span><span class="bt-count">7</span></button><button class="bat-tab" role="tab" id="tab-buggy" aria-controls="buggy" aria-selected="false" tabindex="-1"><svg class="splat" viewBox="0 0 200 100" aria-hidden="true"><use href="#splat"/></svg><span class="drips" aria-hidden="true"><i></i><i></i><i></i></span><span class="bt-label">May be buggy</span><span class="bt-count">4</span></button><button class="bat-tab" role="tab" id="tab-broken" aria-controls="broken" aria-selected="false" tabindex="-1"><svg class="splat" viewBox="0 0 200 100" aria-hidden="true"><use href="#splat"/></svg><span class="drips" aria-hidden="true"><i></i><i></i><i></i></span><span class="bt-label">Not working</span><span class="bt-count">3</span></button></div>
+    </div>
+    <p class="bat-hint">Swing the bat: pick a status.</p>
+    <div class="panels"><section class="group g-synced" id="synced" role="tabpanel" aria-labelledby="tab-synced"><header class="group-head"><div><h3><i class="dot s-synced"></i>Fully synced</h3><p>Tested by players. Works the same on both screens.</p></div><span class="count">16</span></header><ul class="feats"><li class="feat"><div class="feat-head"><span class="area">Players</span><h4>Movement and look direction</h4></div><p>You see your friend walk, crouch and look around in real time.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Doors and locks</h4></div><p>Every door opens, closes and locks for both, with the game&#x27;s own sounds.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Items</span><h4>Pick up, hold, drop</h4></div><p>Held items show in your friend&#x27;s hand. Dropped items fall smoothly on both screens.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Items</span><h4>Daily item layout</h4></div><p>The random spots items spawn in each day come from the host, so you both search the same house.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Knocked-over objects</h4></div><p>Paintings, plates, tables, lamps and boxes.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Using items at places</h4></div><p>For example the book at the altar.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>House mechanics</h4></div><p>Roof, microwave, kitchen counter door, guillotine, window, sewer hatch.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Car glovebox and doors</h4></div><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Sauna</h4></div><p>Door, lock and on/off switch.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Players</span><h4>Hiding spots</h4></div><p>Beds, coffins and the car. One player per spot.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Items</span><h4>Lantern and flashlight</h4></div><p>Each player takes their own. Held in the left hand, with real light.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Granny</span><h4>One Granny for both</h4></div><p>She sees and chases either player. The host runs her.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Granny</span><h4>Granny hears both players</h4></div><p>Noises the guest makes, and things they knock over, alert Granny just like the host&#x27;s do.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>Shared death</h4></div><p>The caught player sees their death, then spectates the teammate. The day ends only when both are caught.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Lobby</span><h4>Lobby by IP</h4></div><p>Host or join by IP. Names, the host&#x27;s settings and the intro carry over to the guest.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li><li class="feat"><div class="feat-head"><span class="area">Network</span><h4>Resync and lag smoothing</h4></div><p>Every few seconds the game checks for anything out of sync and fixes it.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-synced" style="--fill:100%"></span></div><span class="tag t-synced">Synced</span></div></li></ul></section><section class="group g-review" id="review" role="tabpanel" aria-labelledby="tab-review"><header class="group-head"><div><h3><i class="dot s-review"></i>Needs review</h3><p>Built and passing the automated two-client tests. Waiting for players to confirm.</p></div><span class="count">7</span></header><ul class="feats"><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>First-person spectating</h4></div><p>See through your teammate&#x27;s eyes, with their held items in view.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Granny</span><h4>Granny finishes her kill</h4></div><p>The kill animation plays out before she goes after the other player.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Escape</span><h4>Joint escape</h4></div><p>Both players must be close. The cutscene plays on both screens at once and you stay connected.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Escape</span><h4>LEFT BEHIND</h4></div><p>If one player escapes while the other is dead, the game-over screen says who was left behind.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>Teammate&#x27;s body on the floor</h4></div><p>A dead teammate lies where they were caught.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Lobby</span><h4>Steam friend invites</h4></div><p>Invite through the Steam overlay and connect over Steam, no ports needed. Needs two PCs to confirm.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li><li class="feat"><div class="feat-head"><span class="area">Escape</span><h4>Car and cellar escapes</h4></div><p>The front-door escape is tested; these two are not yet.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-review" style="--fill:72%"></span></div><span class="tag t-review">Review</span></div></li></ul></section><section class="group g-buggy" id="buggy" role="tabpanel" aria-labelledby="tab-buggy"><header class="group-head"><div><h3><i class="dot s-buggy"></i>Working, may be buggy</h3><p>Works, with known rough edges or cases nobody has tried yet.</p></div><span class="count">4</span></header><ul class="feats"><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>Spider, falling and explosion deaths</h4></div><p>Should work like Granny&#x27;s catch, but nobody has tested them yet.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-buggy" style="--fill:45%"></span></div><span class="tag t-buggy">Buggy</span></div></li><li class="feat"><div class="feat-head"><span class="area">Network</span><h4>Play over the internet</h4></div><p>Tested on one PC and LAN. High ping may show rubber-banding.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-buggy" style="--fill:45%"></span></div><span class="tag t-buggy">Buggy</span></div></li><li class="feat"><div class="feat-head"><span class="area">Granny</span><h4>Granny spotting the guest</h4></div><p>The host emulates Granny&#x27;s eyes for the guest, so it can differ slightly from single player.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-buggy" style="--fill:45%"></span></div><span class="tag t-buggy">Buggy</span></div></li><li class="feat"><div class="feat-head"><span class="area">Players</span><h4>Placeholder player models</h4></div><p>Your friend shows up as a simple stand-in model for now, not a finished character.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-buggy" style="--fill:45%"></span></div><span class="tag t-buggy">Buggy</span></div></li></ul></section><section class="group g-broken" id="broken" role="tabpanel" aria-labelledby="tab-broken"><header class="group-head"><div><h3><i class="dot s-broken"></i>Not working</h3><p>Not synced yet, or still in development.</p></div><span class="count">3</span></header><ul class="feats"><li class="feat"><div class="feat-head"><span class="area">Death</span><h4>Revive</h4></div><p>Hold F next to a dead teammate. In development: locked off for now.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-broken" style="--fill:10%"></span></div><span class="tag t-broken">Not yet</span></div></li><li class="feat"><div class="feat-head"><span class="area">World</span><h4>Hearing your friend&#x27;s knocked-over objects</h4></div><p>Granny hears them, but the sound may not play for you.</p><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-broken" style="--fill:10%"></span></div><span class="tag t-broken">Not yet</span></div></li><li class="feat"><div class="feat-head"><span class="area">Players</span><h4>More than 2 players</h4></div><div class="barrow"><div class="bar" aria-hidden="true"><span class="fill s-broken" style="--fill:10%"></span></div><span class="tag t-broken">Not yet</span></div></li></ul></section></div>
+  </div>
+</section>
+
+<section class="block" id="requirements">
+  <div class="wrap">
+    <span class="kicker">Requirements</span>
+    <h2 class="title">What you need</h2>
+    <p class="sub">Both players need the same setup. The installer checks the game version for you.</p>
+    <div class="reqs">
+      <div class="req key">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/><path d="M18 2v4h4"/></svg></span>
+        <div><h3>Granny on Steam, this exact version</h3><p>The mod is built for one Steam build of the game. Other Steam builds and other stores aren't supported yet.</p><span class="ver">v1.3.5 (buildid 26572705)</span></div>
+      </div>
+      <div class="req">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+        <div><h3>Windows 10 or 11</h3><p>64-bit. The installer adds the .NET 6 runtime if it's missing (one admin prompt).</p></div>
+      </div>
+      <div class="req">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9" r="2.6"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 2 6 5.5"/></svg></span>
+        <div><h3>Two players, two copies</h3><p>Each player owns Granny on Steam and runs the installer.</p></div>
+      </div>
+      <div class="req">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg></span>
+        <div><h3>A connection</h3><p>Steam friends for invites, or an IP the guest can reach (LAN, Radmin VPN, ZeroTier, UDP 47777). Internet once for the first launch.</p></div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -267,12 +383,12 @@ footer p{margin:0;max-width:70ch}
       <h3>At a glance</h3>
       <table>
         <tr><td>Game</td><td>Granny (DVloper), Steam</td></tr>
-        <tr><td>Supported version</td><td>v1.3.5 (buildid 26572705)</td></tr>
         <tr><td>Mod version</td><td>0.16.3</td></tr>
         <tr><td>Players</td><td>2 (host + guest)</td></tr>
         <tr><td>Connection</td><td>Steam P2P via invite, or UDP 47777 by IP</td></tr>
         <tr><td>Loader</td><td>MelonLoader 0.7.3 (installed for you)</td></tr>
         <tr><td>Host runs</td><td>Granny, the item layout and the day</td></tr>
+        <tr><td>Player models</td><td>Placeholders for now</td></tr>
       </table>
     </div>
   </div>
@@ -315,9 +431,36 @@ footer p{margin:0;max-width:70ch}
 </footer>
 
 <script>
+// The bat: one status panel at a time.
+(function(){
+  var bat=document.getElementById('bat');
+  var tabs=[].slice.call(document.querySelectorAll('.bat-tab'));
+  var panels=tabs.map(function(t){return document.getElementById(t.getAttribute('aria-controls'))});
+  function pick(i,focus,hit){
+    tabs.forEach(function(t,j){var on=j===i;t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;panels[j].hidden=!on;});
+    panels[i].classList.remove('loaded');void panels[i].offsetWidth;
+    requestAnimationFrame(function(){requestAnimationFrame(function(){panels[i].classList.add('loaded')})});
+    if(focus)tabs[i].focus();
+    if(hit){bat.classList.remove('hit');void bat.offsetWidth;bat.classList.add('hit');}
+  }
+  tabs.forEach(function(t,i){
+    t.addEventListener('click',function(){pick(i,false,true);history.replaceState(null,'','#'+panels[i].id)});
+    t.addEventListener('keydown',function(e){
+      var n=e.key==='ArrowRight'?i+1:e.key==='ArrowLeft'?i-1:e.key==='Home'?0:e.key==='End'?tabs.length-1:null;
+      if(n===null)return;e.preventDefault();pick((n+tabs.length)%tabs.length,true,true);
+    });
+  });
+  function fromHash(){
+    var id=location.hash.slice(1),i=panels.findIndex(function(p){return p.id===id});
+    if(i>=0){pick(i,false,true);document.getElementById('status').scrollIntoView({behavior:'smooth'});return true}
+    return false;
+  }
+  window.addEventListener('hashchange',fromHash);
+  if(!fromHash())pick(0,false,false);
+})();
 // Fill the bars once they scroll into view.
 (function(){
-  var els=document.querySelectorAll('.door,.group');
+  var els=document.querySelectorAll('.door');
   if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('loaded')});return;}
   var io=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){en.target.classList.add('loaded');io.unobserve(en.target);}})},{threshold:.15});
   els.forEach(function(e){io.observe(e)});

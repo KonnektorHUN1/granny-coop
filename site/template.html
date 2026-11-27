@@ -93,12 +93,52 @@ h2.title{font-size:clamp(30px,4vw,42px);line-height:1.15;margin:10px 0 14px;font
 .sub{color:var(--muted);max-width:62ch;margin:0 0 44px;font-size:17px}
 
 /* status groups */
-.groups{display:grid;grid-template-columns:1fr 1fr;gap:22px}
 .group{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px 22px 10px;position:relative;overflow:hidden}
 .group::before{content:"";position:absolute;left:0;top:0;right:0;height:3px}
 .g-synced::before{background:var(--synced)} .g-review::before{background:var(--review)} .g-buggy::before{background:var(--buggy)} .g-broken::before{background:var(--broken)}
-.groups{align-items:start}
-.stack{display:grid;gap:22px}
+/* the bat: status tabs */
+.bat{position:relative;aspect-ratio:1000/124;margin:8px 0 64px;filter:drop-shadow(0 22px 30px rgba(0,0,0,.6))}
+.bat.hit{animation:thwack .38s cubic-bezier(.3,1.6,.5,1)}
+@keyframes thwack{0%{transform:rotate(0)}30%{transform:rotate(-1.4deg) translateY(-3px)}60%{transform:rotate(.6deg)}100%{transform:rotate(0)}}
+.bat-art{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.bat-tabs{position:absolute;left:37.5%;right:3.4%;top:11%;bottom:11%;display:grid;grid-template-columns:repeat(4,1fr)}
+.bat-tab{position:relative;appearance:none;border:0;background:none;cursor:pointer;padding:0 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:#3b1f0e;font:inherit;transition:color .2s}
+.bat-tab+.bat-tab::before{content:"";position:absolute;left:0;top:18%;bottom:18%;width:2px;background:linear-gradient(#0000,rgba(59,31,14,.45),#0000)}
+.bt-label{position:relative;font-family:var(--mono);font-size:clamp(11px,1.45vw,17px);letter-spacing:.04em;line-height:1.1;text-align:center;text-shadow:0 1px 0 rgba(255,222,180,.35)}
+.bt-count{position:relative;font-family:var(--mono);font-size:clamp(14px,2.2vw,28px);line-height:1;text-shadow:0 1px 0 rgba(255,222,180,.35)}
+.bat-tab:hover{color:#6b1210}
+.splat{position:absolute;left:50%;top:50%;width:118%;height:150%;transform:translate(-50%,-50%) scale(0) rotate(-8deg);fill:#7d0c10;opacity:0;transition:transform .32s cubic-bezier(.2,1.5,.4,1),opacity .15s;filter:drop-shadow(0 0 1px #3a0405)}
+.bat-tab:nth-child(2) .splat{transform:translate(-50%,-50%) scale(0) rotate(170deg)}
+.bat-tab:nth-child(3) .splat{transform:translate(-50%,-50%) scale(0) rotate(12deg) scaleX(-1)}
+.bat-tab[aria-selected=true]{color:#fff1e6}
+.bat-tab[aria-selected=true] .bt-label,.bat-tab[aria-selected=true] .bt-count{text-shadow:0 1px 2px #2a0203}
+.bat-tab[aria-selected=true] .splat{opacity:1;transform:translate(-50%,-50%) scale(1) rotate(-8deg)}
+.bat-tab:nth-child(2)[aria-selected=true] .splat{transform:translate(-50%,-50%) scale(1) rotate(170deg)}
+.bat-tab:nth-child(3)[aria-selected=true] .splat{transform:translate(-50%,-50%) scale(1) rotate(12deg) scaleX(-1)}
+.drips{position:absolute;left:0;right:0;top:100%;height:0;pointer-events:none}
+.drips i{position:absolute;top:-6px;width:7px;height:0;border-radius:0 0 6px 6px;background:linear-gradient(#7d0c10,#9d1418)}
+.drips i::after{content:"";position:absolute;left:50%;bottom:-6px;width:11px;height:11px;margin-left:-5.5px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:#9d1418;opacity:0}
+.drips i:nth-child(1){left:34%;--h:38px}.drips i:nth-child(2){left:52%;width:5px;--h:24px}.drips i:nth-child(3){left:63%;width:4px;--h:14px}
+.bat-tab[aria-selected=true] .drips i{animation:drip 1.6s .15s ease-in forwards}
+.bat-tab[aria-selected=true] .drips i:nth-child(2){animation-duration:2.3s;animation-delay:.35s}
+.bat-tab[aria-selected=true] .drips i:nth-child(3){animation-duration:1.2s;animation-delay:.5s}
+.bat-tab[aria-selected=true] .drips i::after{opacity:1;transition:opacity .2s .3s}
+@keyframes drip{0%{height:0}100%{height:var(--h)}}
+.bat-hint{margin:-46px 0 26px;font-size:13px;color:var(--dim);text-align:right}
+.group{animation:panelIn .35s ease-out}
+@keyframes panelIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.feats{display:grid;grid-template-columns:1fr 1fr;column-gap:40px}
+.feats .feat:nth-last-child(2):nth-child(odd){border-bottom:0}
+
+/* requirements */
+.reqs{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.req{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:22px;display:flex;gap:16px;align-items:flex-start}
+.req.key{grid-column:span 3;border-color:#5a2526;background:linear-gradient(135deg,#221516,#191415 60%)}
+.req .ic{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid var(--line2);background:var(--card2);display:grid;place-items:center;color:var(--red2)}
+.req .ic svg{width:22px;height:22px}
+.req h3{margin:0 0 4px;font-size:16.5px}
+.req p{margin:0;color:var(--muted);font-size:14.5px}
+.req .ver{display:inline-block;margin-top:10px;font-family:var(--mono);font-size:15px;color:var(--text);background:#0f0c0c;border:1px solid var(--line2);border-radius:8px;padding:4px 10px}
 .group-head{display:flex;justify-content:space-between;gap:16px;align-items:flex-start;padding-bottom:14px;border-bottom:1px solid var(--line)}
 .group-head h3{margin:0;font-size:19px;display:flex;align-items:center}
 .group-head p{margin:6px 0 0;font-size:14px;color:var(--muted)}
@@ -168,10 +208,23 @@ footer p{margin:0;max-width:70ch}
 @media (max-width:900px){
   .hero{padding:72px 0 64px}
   .hero .wrap,.two{grid-template-columns:1fr;gap:40px}
-  .groups,.faq{grid-template-columns:1fr}
+  .faq,.feats{grid-template-columns:1fr}
+  .feats .feat:nth-last-child(2):nth-child(odd){border-bottom:1px solid rgba(44,35,36,.7)}
+  .reqs{grid-template-columns:1fr}
+  .req.key{grid-column:auto}
   .steps{grid-template-columns:1fr}
   nav ul{display:none}
   nav .nav-dl{margin-left:auto}
+}
+@media (max-width:720px){
+  .bat{aspect-ratio:auto;margin:0 0 22px;filter:none}
+  .bat-art{position:relative;height:auto;aspect-ratio:1000/124;margin-bottom:14px;filter:drop-shadow(0 12px 18px rgba(0,0,0,.6))}
+  .bat-tabs{position:static;grid-template-columns:1fr 1fr;gap:10px}
+  .bat-tab{min-height:64px;border-radius:12px;background:linear-gradient(#c99a62,#9b6633);box-shadow:inset 0 -3px 0 rgba(0,0,0,.25);overflow:hidden}
+  .bat-tab+.bat-tab::before{display:none}
+  .bt-label{font-size:14px}.bt-count{font-size:20px}
+  .drips{display:none}
+  .bat-hint{display:none}
 }
 @media (max-width:520px){
   .feat p,.barrow{margin-left:0}
@@ -191,6 +244,7 @@ footer p{margin:0;max-width:70ch}
     </a>
     <ul>
       <li><a href="#status">What's synced</a></li>
+      <li><a href="#requirements">Requirements</a></li>
       <li><a href="#install">Install</a></li>
       <li><a href="#play">How to play</a></li>
       <li><a href="#faq">FAQ</a></li>
@@ -234,7 +288,69 @@ footer p{margin:0;max-width:70ch}
     <span class="kicker">What works</span>
     <h2 class="title">Everything that's synced, and what isn't yet</h2>
     <p class="sub">Each feature is in one of four groups. "Needs review" means it's built and passes the automated two-client tests, but players haven't confirmed it yet. Played it? Tell us what you saw in an <a href="{{GH}}/issues">issue</a>.</p>
-    <div class="groups">{{GROUPS}}</div>
+    <div class="bat" id="bat">
+      <svg class="bat-art" viewBox="0 0 1000 124" aria-hidden="true">
+        <defs>
+          <linearGradient id="wood" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#e2b277"/><stop offset=".35" stop-color="#c48a4c"/><stop offset=".75" stop-color="#985f2c"/><stop offset="1" stop-color="#5e3615"/>
+          </linearGradient>
+          <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".4" stop-color="#fff" stop-opacity="0"/>
+          </linearGradient>
+          <pattern id="tape" width="14" height="40" patternUnits="userSpaceOnUse" patternTransform="skewX(-35)">
+            <rect width="14" height="40" fill="#1d1717"/><rect width="2" height="40" fill="#332a2a"/>
+          </pattern>
+          <clipPath id="batclip"><path d="M34 50 L205 50 C280 50 315 14 380 13 L958 12 C984 12 997 36 997 62 C997 88 984 112 958 112 L380 111 C315 110 280 74 205 74 L34 74 Z"/></clipPath>
+          <symbol id="splat" viewBox="0 0 200 100"><path d="M44 46c-8-14 6-28 22-22 4-13 23-17 31-6 9-11 27-8 31 5 13-7 29 0 27 15 15 2 19 19 6 27 7 12-6 23-19 18-4 13-23 15-31 6-11 9-29 6-33-7-13 4-27-5-25-17-13-4-12-19 1-23z"/><path d="M150 50l38-12-30 22zM46 60L6 74l36-22zM98 20L92-2l14 22z"/><circle cx="16" cy="28" r="5"/><circle cx="186" cy="22" r="4.5"/><circle cx="178" cy="82" r="6"/><circle cx="26" cy="86" r="3.5"/><circle cx="112" cy="6" r="3"/><circle cx="164" cy="8" r="2.5"/><circle cx="6" cy="52" r="2.5"/><circle cx="132" cy="96" r="3"/></symbol>
+        </defs>
+        <ellipse cx="26" cy="62" rx="20" ry="28" fill="#6e4019"/>
+        <ellipse cx="24" cy="58" rx="12" ry="18" fill="#a06a35" opacity=".6"/>
+        <g clip-path="url(#batclip)">
+          <rect width="1000" height="124" fill="url(#wood)"/>
+          <g fill="none" stroke="#5b3313" stroke-opacity=".28" stroke-width="1.4">
+            <path d="M380 30 C520 26 700 34 990 28"/><path d="M360 48 C540 44 760 54 995 46"/><path d="M420 78 C600 72 800 86 995 80"/><path d="M390 96 C560 92 780 100 990 98"/><path d="M640 22 c40 4 60 14 120 10"/>
+          </g>
+          <rect x="40" y="40" width="170" height="44" fill="url(#tape)"/>
+          <rect width="1000" height="124" fill="url(#shine)"/>
+          <g fill="#6d0a0e" opacity=".85">
+            <path d="M318 44c8-5 18 1 15 9 8 2 9 11 2 14 1 8-8 11-13 6-6 5-16 0-13-8-8-3-5-14 3-14-3-5 2-9 6-7z"/>
+            <circle cx="350" cy="30" r="3.5"/><circle cx="356" cy="92" r="3"/><circle cx="986" cy="58" r="4"/><circle cx="978" cy="38" r="2.5"/><circle cx="880" cy="106" r="2.5"/><circle cx="700" cy="17" r="2"/>
+            <circle cx="290" cy="58" r="2.5" opacity=".7"/>
+          </g>
+        </g>
+        <path d="M920 111 c2 6 1 10-1 13 M948 110 c1 4 1 7-1 9" stroke="#7d0c10" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+        <circle cx="919" cy="124" r="3.4" fill="#8e1014"/>
+      </svg>
+      <div class="bat-tabs" role="tablist" aria-label="Feature status">{{TABS}}</div>
+    </div>
+    <p class="bat-hint">Swing the bat: pick a status.</p>
+    <div class="panels">{{PANELS}}</div>
+  </div>
+</section>
+
+<section class="block" id="requirements">
+  <div class="wrap">
+    <span class="kicker">Requirements</span>
+    <h2 class="title">What you need</h2>
+    <p class="sub">Both players need the same setup. The installer checks the game version for you.</p>
+    <div class="reqs">
+      <div class="req key">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/><path d="M18 2v4h4"/></svg></span>
+        <div><h3>Granny on Steam, this exact version</h3><p>The mod is built for one Steam build of the game. Other Steam builds and other stores aren't supported yet.</p><span class="ver">{{GAME_BUILD}}</span></div>
+      </div>
+      <div class="req">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
+        <div><h3>Windows 10 or 11</h3><p>64-bit. The installer adds the .NET 6 runtime if it's missing (one admin prompt).</p></div>
+      </div>
+      <div class="req">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><circle cx="17" cy="9" r="2.6"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c3 0 6 2 6 5.5"/></svg></span>
+        <div><h3>Two players, two copies</h3><p>Each player owns Granny on Steam and runs the installer.</p></div>
+      </div>
+      <div class="req">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg></span>
+        <div><h3>A connection</h3><p>Steam friends for invites, or an IP the guest can reach (LAN, Radmin VPN, ZeroTier, UDP 47777). Internet once for the first launch.</p></div>
+      </div>
+    </div>
   </div>
 </section>
 
@@ -267,12 +383,12 @@ footer p{margin:0;max-width:70ch}
       <h3>At a glance</h3>
       <table>
         <tr><td>Game</td><td>Granny (DVloper), Steam</td></tr>
-        <tr><td>Supported version</td><td>{{GAME_BUILD}}</td></tr>
         <tr><td>Mod version</td><td>{{VERSION}}</td></tr>
         <tr><td>Players</td><td>2 (host + guest)</td></tr>
         <tr><td>Connection</td><td>Steam P2P via invite, or UDP 47777 by IP</td></tr>
         <tr><td>Loader</td><td>MelonLoader 0.7.3 (installed for you)</td></tr>
         <tr><td>Host runs</td><td>Granny, the item layout and the day</td></tr>
+        <tr><td>Player models</td><td>Placeholders for now</td></tr>
       </table>
     </div>
   </div>
@@ -315,9 +431,36 @@ footer p{margin:0;max-width:70ch}
 </footer>
 
 <script>
+// The bat: one status panel at a time.
+(function(){
+  var bat=document.getElementById('bat');
+  var tabs=[].slice.call(document.querySelectorAll('.bat-tab'));
+  var panels=tabs.map(function(t){return document.getElementById(t.getAttribute('aria-controls'))});
+  function pick(i,focus,hit){
+    tabs.forEach(function(t,j){var on=j===i;t.setAttribute('aria-selected',on);t.tabIndex=on?0:-1;panels[j].hidden=!on;});
+    panels[i].classList.remove('loaded');void panels[i].offsetWidth;
+    requestAnimationFrame(function(){requestAnimationFrame(function(){panels[i].classList.add('loaded')})});
+    if(focus)tabs[i].focus();
+    if(hit){bat.classList.remove('hit');void bat.offsetWidth;bat.classList.add('hit');}
+  }
+  tabs.forEach(function(t,i){
+    t.addEventListener('click',function(){pick(i,false,true);history.replaceState(null,'','#'+panels[i].id)});
+    t.addEventListener('keydown',function(e){
+      var n=e.key==='ArrowRight'?i+1:e.key==='ArrowLeft'?i-1:e.key==='Home'?0:e.key==='End'?tabs.length-1:null;
+      if(n===null)return;e.preventDefault();pick((n+tabs.length)%tabs.length,true,true);
+    });
+  });
+  function fromHash(){
+    var id=location.hash.slice(1),i=panels.findIndex(function(p){return p.id===id});
+    if(i>=0){pick(i,false,true);document.getElementById('status').scrollIntoView({behavior:'smooth'});return true}
+    return false;
+  }
+  window.addEventListener('hashchange',fromHash);
+  if(!fromHash())pick(0,false,false);
+})();
 // Fill the bars once they scroll into view.
 (function(){
-  var els=document.querySelectorAll('.door,.group');
+  var els=document.querySelectorAll('.door');
   if(!('IntersectionObserver' in window)){els.forEach(function(e){e.classList.add('loaded')});return;}
   var io=new IntersectionObserver(function(es){es.forEach(function(en){if(en.isIntersecting){en.target.classList.add('loaded');io.unobserve(en.target);}})},{threshold:.15});
   els.forEach(function(e){io.observe(e)});
