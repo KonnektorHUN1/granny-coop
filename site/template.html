@@ -54,6 +54,14 @@ nav ul a:hover{color:var(--text)}
 .beta{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:#1a0c05;background:linear-gradient(#f0c37a,#d9973e);border-radius:6px;padding:2px 7px 1px;box-shadow:0 0 14px rgba(240,180,90,.25)}
 .beta-sm{font-size:10px;padding:1px 6px;margin-left:6px;vertical-align:1px}
 
+/* download counter */
+.dlcount{display:inline-flex;align-items:center;gap:12px;margin-top:18px;padding:10px 16px 10px 12px;border:1px solid var(--line2);border-radius:14px;background:rgba(25,20,21,.7)}
+.dlcount[hidden]{display:none}
+.dlcount .ic{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:rgba(200,50,47,.14);color:var(--red2)}
+.dlcount .ic svg{width:18px;height:18px}
+.dlcount b{display:block;font-family:var(--mono);font-weight:400;font-size:26px;line-height:1;color:var(--text);font-variant-numeric:tabular-nums}
+.dlcount small{display:block;font-size:12.5px;color:var(--dim);margin-top:3px}
+
 /* upcoming games */
 .soon-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px;max-width:437px}
 .soon{position:relative;display:inline-grid;align-items:center;justify-items:center;padding:12px 20px;border-radius:12px;font-weight:600;font-size:15px;cursor:default;user-select:none;transition:transform .15s,box-shadow .2s,background .2s}
@@ -304,6 +312,10 @@ footer p{margin:0;max-width:70ch}
         <span class="soon soon-beige" tabindex="0"><span class="soon-label">Granny: Chapter Two</span><span class="soon-hover">Coming After 1.0</span></span>
         <span class="soon soon-blue" tabindex="0"><span class="soon-label">Granny 3</span><span class="soon-hover">Coming After Granny Chapter Two co-op 1.0</span></span>
       </div>
+      <div class="dlcount" id="dlcount" hidden aria-live="polite">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 19h16"/></svg></span>
+        <span><b id="dl-n">0</b><small>downloads so far</small></span>
+      </div>
       <div class="meta"><span>Windows</span><span>2 players</span><span>Steam invites or IP</span><span>Free &amp; open source</span></div>
     </div>
 
@@ -508,6 +520,25 @@ footer p{margin:0;max-width:70ch}
   }
   window.addEventListener('hashchange',fromHash);
   if(!fromHash())pick(0,false,false);
+})();
+// Download counter: every release file's download count, from GitHub's API
+// (cached for 10 minutes so visitors stay well under its rate limit).
+(function(){
+  var box=document.getElementById('dlcount'),out=document.getElementById('dl-n');
+  var API='https://api.github.com/repos/{{OWNER}}/{{REPO}}/releases?per_page=100',KEY='gc-dl-v1';
+  function show(n){
+    box.hidden=false;
+    var reduce=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if(reduce||n<2){out.textContent=n.toLocaleString();return}
+    var t0=null,d=900;
+    (function step(t){t0=t0||t;var k=Math.min(1,(t-t0)/d);out.textContent=Math.round(n*(1-Math.pow(1-k,3))).toLocaleString();if(k<1)requestAnimationFrame(step)})(performance.now());
+  }
+  try{var c=JSON.parse(localStorage.getItem(KEY)||'null');if(c&&Date.now()-c.t<6e5){show(c.n);return}}catch(e){}
+  fetch(API,{headers:{Accept:'application/vnd.github+json'}}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(rel){
+    var n=0;rel.forEach(function(r){(r.assets||[]).forEach(function(a){n+=a.download_count||0})});
+    try{localStorage.setItem(KEY,JSON.stringify({t:Date.now(),n:n}))}catch(e){}
+    show(n);
+  }).catch(function(){});
 })();
 // Fill the bars once they scroll into view.
 (function(){

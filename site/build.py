@@ -117,7 +117,7 @@ total, segs, legend = summary_bar()
 TABS, PANELS = feature_groups()
 page = (pathlib.Path(__file__).parent / "template.html").read_text(encoding="utf-8")
 for k, v in {
-    "{{DL}}": DL, "{{REL}}": REL, "{{GH}}": GH, "{{VERSION}}": VERSION, "{{GAME_BUILD}}": GAME_BUILD,
+    "{{DL}}": DL, "{{OWNER}}": OWNER, "{{REPO}}": REPO, "{{REL}}": REL, "{{GH}}": GH, "{{VERSION}}": VERSION, "{{GAME_BUILD}}": GAME_BUILD,
     "{{TOTAL}}": str(total), "{{SEGS}}": segs, "{{LEGEND}}": legend, "{{TABS}}": TABS, "{{PANELS}}": PANELS,
     "{{SYNCED}}": str(len(FEATURES["synced"])),
 }.items():
