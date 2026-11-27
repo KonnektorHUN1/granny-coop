@@ -129,6 +129,11 @@ $env:GRANNY_TEST = 'C:\path\to\a\Granny\copy\with\MelonLoader'
 pinned URLs and checks their size and SHA-256 before embedding them. See
 [tools/setup/README.md](tools/setup/README.md).
 
+## Special thanks to
+
+- **[CoopAnything](https://github.com/cranebeaker/coop-anything)**: the guide and workflow this co-op mod was built with.
+- **Claude**: for helping to analyze the game's code and suggesting fixes.
+
 ## Credits and license
 
 A fork of [roosterdevv/granny-coop](https://github.com/roosterdevv/granny-coop), MIT.
