@@ -104,11 +104,11 @@ page) into `Mods\`.
 - Deaths other than Granny's catch: spider, falling, explosions (not tested yet)
 - Granny noticing the guest (the host emulates her eyes for the guest)
 - Player models are placeholders: your friend is a simple stand-in model for now
+- Hearing the objects your friend knocks over yourself (Granny does hear them)
 
 ### ⛔ Not working / in development
 
 - **Revive** (hold F next to a dead teammate): in development, locked off
-- Hearing the objects your friend knocks over yourself (Granny does hear them)
 - More than 2 players
 
 Found a bug? Open an [issue](https://github.com/KonnektorHUN1/granny-coop/issues) with what

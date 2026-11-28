@@ -56,10 +56,10 @@ FEATURES = {
         ("Death", "Spider, falling and explosion deaths", "Should work like Granny's catch, but nobody has tested them yet."),
         ("Granny", "Granny spotting the guest", "The host emulates Granny's eyes for the guest, so it can differ slightly from single player."),
         ("Players", "Placeholder player models", "Your friend shows up as a simple stand-in model for now, not a finished character."),
+        ("World", "Hearing your friend's knocked-over objects", "Granny hears them, but the sound may not play for you."),
     ],
     "broken": [
         ("Death", "Revive", "Hold F next to a dead teammate. In development: locked off for now."),
-        ("World", "Hearing your friend's knocked-over objects", "Granny hears them, but the sound may not play for you."),
         ("Players", "More than 2 players", ""),
     ],
 }
