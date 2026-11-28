@@ -97,11 +97,11 @@ page) into `Mods\`.
 - The dead teammate shown lying on the floor
 - Steam friend invites and Steam P2P between two different PCs
 - Car and cellar escapes (the door escape was tested)
+- Play over the internet with high ping (testing was done on one PC and LAN)
 
 ### ⚠️ Working, may be buggy
 
 - Deaths other than Granny's catch: spider, falling, explosions (not tested yet)
-- Play over the internet with high ping (testing was done on one PC and LAN)
 - Granny noticing the guest (the host emulates her eyes for the guest)
 - Player models are placeholders: your friend is a simple stand-in model for now
 

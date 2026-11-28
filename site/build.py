@@ -50,10 +50,10 @@ FEATURES = {
         ("Death", "Teammate's body on the floor", "A dead teammate lies where they were caught."),
         ("Lobby", "Steam friend invites", "Invite through the Steam overlay and connect over Steam, no ports needed. Needs two PCs to confirm."),
         ("Escape", "Car and cellar escapes", "The front-door escape is tested; these two are not yet."),
+        ("Network", "Play over the internet", "Tested on one PC and LAN. High ping may show rubber-banding."),
     ],
     "buggy": [
         ("Death", "Spider, falling and explosion deaths", "Should work like Granny's catch, but nobody has tested them yet."),
-        ("Network", "Play over the internet", "Tested on one PC and LAN. High ping may show rubber-banding."),
         ("Granny", "Granny spotting the guest", "The host emulates Granny's eyes for the guest, so it can differ slightly from single player."),
         ("Players", "Placeholder player models", "Your friend shows up as a simple stand-in model for now, not a finished character."),
     ],
