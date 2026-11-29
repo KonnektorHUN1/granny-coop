@@ -221,6 +221,15 @@ a.thank:hover{border-color:#5a4748;transform:translateY(-1px)}
 
 /* faq */
 .faq{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}
+.pns{display:grid;gap:14px;max-width:820px}
+.pn summary{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.pn-ver{font-family:var(--mono);font-size:15px;color:var(--text)}
+.pn-head{font-weight:600}
+.pn-new{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--synced);border:1px solid currentColor;border-radius:999px;padding:1px 8px}
+.pn time{margin-left:auto;font-family:var(--mono);font-size:13px;color:var(--muted)}
+.pn ul{margin:12px 0 0;padding-left:20px;color:var(--muted);font-size:15px}
+.pn li{margin:4px 0}
+.pn-link{display:inline-block;margin-top:10px;font-size:14px}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px}
 details[open]{border-color:var(--line2)}
 summary{cursor:pointer;font-weight:600;list-style:none;display:flex;justify-content:space-between;gap:12px}
@@ -281,6 +290,7 @@ footer p{margin:0;max-width:70ch}
     </a>
     <ul>
       <li><a href="#status">What's synced</a></li>
+      <li><a href="#patch-notes">Patch notes</a></li>
       <li><a href="#requirements">Requirements</a></li>
       <li><a href="#install">Install</a></li>
       <li><a href="#play">How to play</a></li>
@@ -374,6 +384,15 @@ footer p{margin:0;max-width:70ch}
   </div>
 </section>
 
+<section class="block" id="patch-notes">
+  <div class="wrap">
+    <span class="kicker">Patch notes</span>
+    <h2 class="title">What's new</h2>
+    <p class="sub">Every release, newest first. The full history is in the <a href="{{GH}}/blob/main/CHANGELOG.md">changelog</a>.</p>
+    <div class="pns">{{PATCH_NOTES}}</div>
+  </div>
+</section>
+
 <section class="block" id="requirements">
   <div class="wrap">
     <span class="kicker">Requirements</span>
@@ -434,7 +453,7 @@ footer p{margin:0;max-width:70ch}
         <tr><td>Connection</td><td>Steam P2P via invite, or UDP 47777 by IP</td></tr>
         <tr><td>Loader</td><td>MelonLoader 0.7.3 (installed for you)</td></tr>
         <tr><td>Host runs</td><td>Granny, the item layout and the day</td></tr>
-        <tr><td>Player models</td><td>Placeholders for now</td></tr>
+        <tr><td>Player models</td><td>White human figures, animated</td></tr>
       </table>
     </div>
   </div>

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using MelonLoader;
 
 namespace GrannyCoop
@@ -38,6 +38,9 @@ namespace GrannyCoop
         public bool LobbyRestore;
         public bool LobbyInvite;
         public bool LightTest;
+        public bool AvatarCam;          // QA (v0.17.0): an extra camera + lamp in front of the remote avatar
+        public bool BedTest;            // QA (v0.17.0): with --coop-hidetest, hide under bed 1 (30-75 s)
+        public bool WalkSide;           // QA (v0.17.0): after the light QA move, the host walks sideways in front of the guest
         public bool WorldProbe;
         public bool HideTest;
         public bool WorldTest;
@@ -107,6 +110,9 @@ namespace GrannyCoop
                 else if (a == "coop-lobby-restore") cfg.LobbyRestore = true;
                 else if (a == "coop-lobby-invite") cfg.LobbyInvite = true;
                 else if (a == "coop-lighttest") cfg.LightTest = true;
+                else if (a == "coop-walkside") cfg.WalkSide = true;
+                else if (a == "coop-bedtest") { cfg.BedTest = true; cfg.HideTest = true; }
+                else if (a == "coop-avatarcam") cfg.AvatarCam = true;
                 else if (a == "coop-worldprobe") cfg.WorldProbe = true;
                 else if (a == "coop-hidetest") cfg.HideTest = true;
                 else if (a == "coop-worldtest") cfg.WorldTest = true;

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Il2Cpp;
 using UnityEngine;
@@ -27,6 +27,7 @@ namespace GrannyCoop
             public Func<bool> Hiding;
             public GameObject Lid;
             public float LidClosedX, LidOpenX;
+            public Transform BedCam;   // v0.17.0: beds only, where the hider's eye is
         }
 
         private readonly List<Spot> _spots = new List<Spot>();
@@ -53,6 +54,22 @@ namespace GrannyCoop
             foreach (var g in gos) { try { if (g != null) _views.Add(g.transform); } catch { } }
         }
         public byte Remote => _remote;
+
+        private static Transform CamOf(GameObject go)
+        {
+            try { return go != null ? go.transform : null; } catch { return null; }
+        }
+
+        /// <summary>v0.17.0: the peer hides under a bed; the eye point and the
+        /// way that bed's hiding view looks (out from under the bed).</summary>
+        public bool RemoteUnderBed(out Vector3 eye, out Vector3 look)
+        {
+            eye = Vector3.zero; look = Vector3.forward;
+            if (_remote == None || _remote >= _spots.Count) return false;
+            var cam = _spots[_remote].BedCam;
+            if (cam == null) return false;
+            try { eye = cam.position; look = cam.forward; return true; } catch { return false; }
+        }
         public bool RemoteHiding => _remote != None;
 
         public void Reset()
@@ -71,11 +88,11 @@ namespace GrannyCoop
             try
             {
                 foreach (var b in UnityEngine.Object.FindObjectsByType<bedButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "bed1", Script = x, Hiding = () => x.PlayerHiding }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "bed1", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<bedButton2>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "bed2", Script = x, Hiding = () => x.PlayerHiding }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "bed2", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<bedButton3>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "bed3", Script = x, Hiding = () => x.PlayerHiding }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "bed3", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<coffinButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 { var x = b; _spots.Add(new Spot { Name = "coffin", Script = x, Hiding = () => x.PlayerHiding, Lid = x.coffinLock, LidClosedX = x.lockRotXUpp, LidOpenX = x.lockRotXNer }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<coffinButtonBackyard>(FindObjectsInactive.Include, FindObjectsSortMode.None))
@@ -85,6 +102,9 @@ namespace GrannyCoop
                 var sb = new System.Text.StringBuilder();
                 foreach (var s in _spots) sb.Append(' ').Append(s.Name).Append(s.Lid != null ? "(lid)" : "");
                 LoggerUtil.Log("COOP hide: " + _spots.Count + " spots:" + sb);
+                foreach (var s in _spots)
+                    if (s.BedCam != null)
+                        LoggerUtil.Log("COOP hide: " + s.Name + " under-bed eye " + s.BedCam.position + " looking " + s.BedCam.forward);
             }
             catch (Exception e) { LoggerUtil.Log("COOP hide: bind FAILED: " + e.GetType().Name + ": " + e.Message); }
         }

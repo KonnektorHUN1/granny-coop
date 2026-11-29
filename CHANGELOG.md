@@ -2,6 +2,7 @@
 
 Newest first. Versions before 0.9 are the upstream mod's.
 
+- v0.17.0: human player model (white, animated, real player height, on the floor); a player under a bed is shown lying there
 - v0.16.3: revive locked off (in development); English one-click installer 1.1.0
 - v0.16.2: no black screen when the host dies; revive toggle (off by default)
 - v0.16.1: revive restores everything; teammate's body on the floor; one revive per day

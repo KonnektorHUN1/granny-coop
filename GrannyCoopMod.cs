@@ -3,7 +3,7 @@ using MelonLoader;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.16.3", "coop-anything")]
+[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.17.0", "coop-anything")]
 [assembly: MelonGame("DVloper", "Granny")]
 
 namespace GrannyCoop
@@ -77,6 +77,8 @@ namespace GrannyCoop
         // when the player does. The game's own crouch bool is on the
         // first-person controller; the controller height is the fallback.
         private float _standHeight;
+        private int _sizeProbes;
+        private float _sizeProbeAt;
         private bool _crouchKnown;
         private bool _crouch;
 
@@ -127,7 +129,7 @@ namespace GrannyCoop
             _items.PlaceTest = _cfg.PlaceTest;
             _items.ItemProbe = _cfg.ItemProbe;
             _probe.DropVis = _cfg.DropVis;
-            LoggerUtil.Log($"COOP initialised v0.16.3 role={_cfg.Role} name='{_cfg.PlayerName}' " +
+            LoggerUtil.Log($"COOP initialised v0.17.0 role={_cfg.Role} name='{_cfg.PlayerName}' " +
                            $"addr={_cfg.Address}:{_cfg.Port} autoplay={_cfg.AutoPlay} probe={_cfg.Probe} " +
                            $"doortest={_cfg.DoorTest} itemtest={_cfg.ItemTest} placetest={_cfg.PlaceTest} iprobe={_cfg.ItemProbe} " +
                            $"dropvis={_cfg.DropVis} " +
@@ -231,6 +233,8 @@ namespace GrannyCoop
                 }
             }
             if (_net != null && _cfg.PauseTest) PauseTestTick();
+            if (_net != null && _cfg.AvatarCam && _scene == "Scene") _remote.QaCamTick();
+            if (_net != null && _cfg.WalkSide && _lightQaDone && _cfg.Role == CoopRole.Host && _scene == "Scene") WalkSideTick(UnityEngine.Time.unscaledDeltaTime);
 
             if (_net != null && _scene == "Scene")
             {
@@ -309,7 +313,10 @@ namespace GrannyCoop
                     _catchRefreshAccum = 0f;
                     _catch.Refresh((alive, cause) => _net.SendCatch(alive, cause));
                 }
-                _remote.RemoteHidden = _hide.RemoteHiding;
+                // v0.17.0: under a bed the peer is drawn lying there; in the
+                // coffins and the car it stays hidden.
+                if (_hide.RemoteUnderBed(out var bedEye, out var bedLook)) { _remote.SetProne(bedEye, bedLook); _remote.RemoteHidden = false; }
+                else { _remote.ClearProne(); _remote.RemoteHidden = _hide.RemoteHiding; }
                 _arb.GuestHidden = _cfg.Role == CoopRole.Host && _hide.RemoteHiding;
                 if (_cfg.WorldTest && _net.Connected && _world.Ready)
                 {
@@ -396,9 +403,9 @@ namespace GrannyCoop
                 }
                 if (_cfg.HideTest && _net.Connected)
                 {
-                    int spot = _hide.SpotIndex("coffin"); if (spot < 0) spot = _hide.SpotIndex("bed1");
+                    int spot = _cfg.BedTest ? _hide.SpotIndex("bed1") : _hide.SpotIndex("coffin"); if (spot < 0) spot = _hide.SpotIndex("bed1");
                     if (!_hideQaOn && _sceneClock > 30f && spot >= 0) { _hideQaOn = true; _hide.QaHide(spot, true); }
-                    if (_hideQaOn && !_hideQaOff && _sceneClock > 50f && spot >= 0) { _hideQaOff = true; _hide.QaHide(spot, false); }
+                    if (_hideQaOn && !_hideQaOff && _sceneClock > (_cfg.BedTest ? 75f : 50f) && spot >= 0) { _hideQaOff = true; _hide.QaHide(spot, false); }
                 }
                 _items.Tick(UnityEngine.Time.unscaledDeltaTime, player, _cfg.Role, _net.SendItem);
             }
@@ -699,6 +706,7 @@ namespace GrannyCoop
             _hide.Reset();
             _drops.Reset();
             _remote.RemoteHidden = false;
+            _remote.ClearProne();
             DeathHold.Reset();
             _arb.RestoreHostTags();
             _label.Hide();
@@ -782,6 +790,26 @@ namespace GrannyCoop
                     camOff = _camT.position.y - p.y;
                     yaw = _camT.eulerAngles.y;
 
+                }
+
+                if (body != null && _sizeProbes < 6 && UnityEngine.Time.unscaledTime > _sizeProbeAt)
+                {
+                    // v0.17.0: what the avatar's size and feet are built from.
+                    _sizeProbes++;
+                    _sizeProbeAt = UnityEngine.Time.unscaledTime + 8f;
+                    try
+                    {
+                        var ls = body.transform.lossyScale;
+                        var c = body.transform.TransformPoint(body.center);
+                        float floor = float.NaN;
+                        foreach (var hit in Physics.RaycastAll(c, Vector3.down, 20f))
+                            if (hit.collider != null && hit.collider.gameObject != body.gameObject && !hit.collider.isTrigger &&
+                                (float.IsNaN(floor) || hit.point.y > floor)) floor = hit.point.y;
+                        LoggerUtil.Log($"COOP size probe: cc.height={body.height:0.000} radius={body.radius:0.000} skin={body.skinWidth:0.000} " +
+                                       $"lossyScale={ls.x:0.000},{ls.y:0.000},{ls.z:0.000} centreY={c.y:0.000} feetY={p.y:0.000} " +
+                                       $"floorY={floor:0.000} camY={(_camT != null ? _camT.position.y : float.NaN):0.000} camOff={camOff:0.000} crouch={(flags & Protocol.FlagPlayerCrouch) != 0}");
+                    }
+                    catch (Exception e) { LoggerUtil.Log("COOP size probe failed: " + e.Message); }
                 }
 
                 if (!_sawPlayerActive)
@@ -1171,6 +1199,30 @@ namespace GrannyCoop
             float sign = phase < 4f ? 1f : -1f;
             var axis = _cfg.Role == CoopRole.Host ? Vector3.right : Vector3.forward;
             cc.Move(axis * (sign * 0.8f * dt));
+        }
+
+        // ---- QA-only side walk (v0.17.0) -------------------------------------
+
+        private float _walkSideClock;
+        private bool _walkSideLogged;
+
+        // After the light QA move the host stands 8 s (still pose), then walks
+        // along Z (across the guest's view), turning to face the way it goes:
+        // 3 s each way at 1.3 m/s, then 2 s crouched in place, repeating.
+        private void WalkSideTick(float dt)
+        {
+            var player = FindRoot("Player");
+            if (player == null || !player.activeSelf) return;
+            var cc = BodyOf(player);
+            if (cc == null || !cc.enabled) return;
+            _walkSideClock += dt;
+            if (_walkSideClock < 8f) return;
+            if (!_walkSideLogged) { _walkSideLogged = true; LoggerUtil.Log("COOP walkside: walking across the guest's view"); }
+            float t = (_walkSideClock - 8f) % 8f;
+            if (t >= 6f) { player.transform.rotation = Quaternion.Euler(0f, 90f, 0f); return; }
+            float dir = t < 3f ? 1f : -1f;
+            player.transform.rotation = Quaternion.Euler(0f, dir > 0f ? 0f : 180f, 0f);
+            cc.Move(Vector3.forward * (dir * 1.3f * dt) + Vector3.down * 0.5f * dt);
         }
 
         // ---- QA-only lure (v0.9.0) -------------------------------------------

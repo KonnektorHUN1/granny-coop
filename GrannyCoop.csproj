@@ -7,7 +7,7 @@
     <EnableDefaultCompileItems>true</EnableDefaultCompileItems>
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
     <NoWarn>$(NoWarn);CS0436;MSB3277</NoWarn>
-    <Version>0.16.3</Version>
+    <Version>0.17.0</Version>
     <GrannyTest>$(GRANNY_TEST)</GrannyTest>
   </PropertyGroup>
 

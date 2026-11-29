@@ -1,12 +1,15 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 namespace GrannyCoop
 {
     /// <summary>
     /// The other player as seen in this client's world. The game's Player prefab
-    /// has no body mesh (first-person only, with a fake shadow), so v1 draws a
-    /// neutral capsule with a nose cube and no collider: purely visual, it never
-    /// pushes the local character or touches the game's physics.
+    /// has no body mesh (first-person only, with a fake shadow), so the mod builds
+    /// one. v0.17.0: a jointed human figure made of Unity primitives (HumanRig),
+    /// animated in code: walk cycle from the peer's speed, crouch by bending the
+    /// knees, head pitch from the peer's view, arms raised for held items. No
+    /// collider anywhere: purely visual, it never pushes the local character or
+    /// touches the game's physics.
     /// </summary>
     internal sealed class RemoteAvatar
     {
@@ -15,19 +18,23 @@ namespace GrannyCoop
         // Standing height and the crouch height the capsule used to have on
         // screen before v0.7.0 (it sat half a metre into the floor, so what was
         // visible was a ~0.95 m stub; that stub is now the crouch pose).
-        private const float StandHeight = 1.85f;
-        private const float CrouchHeight = 0.95f;
+        // v0.17.0 (size probe, build 26572705): the player's controller is
+        // height 2.45 under a 1.548 world scale, i.e. ~3.79 tall, with the camera
+        // ~3.76 above the floor. The figure is 3.9 so its eyes sit near there.
+        private const float StandHeight = 3.9f;
+        private const float CrouchHeight = 2.0f;
 
-        // The capsule primitive is 2 units tall, so its y scale is height / 2
-        // and its centre sits half a height above the reported feet position.
-        private const float BaseCapsuleHeight = 2f;
+        // The "feet" the peer sends are the controller centre minus height/2
+        // without the 1.548 scale, so they float (height/2 * 0.548 + half the
+        // scaled skin width) = 0.71 above the floor. Granny's sight test and the
+        // spectator camera are tuned to that point, so the wire value stays and
+        // only the figure is dropped onto the floor.
+        public const float FeetDrop = 0.71f;
 
         private GameObject _root;
-        private Transform _body;
-        private Transform _nose;
         private Transform _hand;
         private Renderer _rend;
-        private Material _material;
+        private HumanRig _rig;
         private bool _remoteDead;
         private float _height = StandHeight;
 
@@ -52,11 +59,47 @@ namespace GrannyCoop
         public bool IsVisible => _root != null && _root.activeSelf && _rend != null && _rend.isVisible;
 
         /// <summary>The spectator camera sits inside this avatar's head, so the
-        /// capsule and nose have to go while it is following. Set by CatchSync.</summary>
+        /// body has to go while it is following. Set by CatchSync.</summary>
         public bool FirstPersonHidden { get; set; }
 
         /// <summary>v0.13.0: the peer is in a hiding spot (bed, coffin, car).</summary>
         public bool RemoteHidden { get; set; }
+
+        // v0.17.0: the peer is under a bed - drawn lying face down, head at the
+        // bed's hiding eye point, body stretched back under the bed.
+        private bool _prone;
+        private Vector3 _proneEye, _proneLook;
+        private float _proneFloor;
+        public bool Prone => _prone;
+
+        public void SetProne(Vector3 eye, Vector3 look)
+        {
+            look.y = 0f;
+            if (look.sqrMagnitude < 1e-4f) look = Vector3.forward;
+            look.Normalize();
+            if (_prone && (eye - _proneEye).sqrMagnitude < 1e-4f) return;
+            _prone = true;
+            _proneEye = eye;
+            _proneLook = look;
+            // The floor under the bed: the highest solid surface below the eye.
+            _proneFloor = eye.y - 0.6f;
+            try
+            {
+                float best = float.NegativeInfinity;
+                foreach (var hit in Physics.RaycastAll(eye + Vector3.up * 0.05f, Vector3.down, 5f))
+                    if (hit.collider != null && !hit.collider.isTrigger && hit.point.y > best) best = hit.point.y;
+                if (!float.IsNegativeInfinity(best)) _proneFloor = best;
+            }
+            catch { }
+            LoggerUtil.Log("COOP avatar: peer under a bed, eye " + eye + " floor " + _proneFloor.ToString("F2") + " looking " + look);
+        }
+
+        public void ClearProne()
+        {
+            if (!_prone) return;
+            _prone = false;
+            LoggerUtil.Log("COOP avatar: peer out from under the bed");
+        }
 
         /// <summary>True while the peer reports itself dead. The body is with
         /// Granny (or in the bed), so the standing avatar is hidden until the
@@ -68,7 +111,7 @@ namespace GrannyCoop
             {
                 if (value == _remoteDead) return;
                 _remoteDead = value;
-                if (value) { _deadAt = Target; _deadYaw = TargetYaw; }
+                if (value) { _deadAt = Target - Vector3.up * FeetDrop; _deadYaw = TargetYaw; }
                 LoggerUtil.Log(value
                     ? "COOP avatar: the peer is dead, lying at " + _deadAt
                     : "COOP avatar: up again, the peer is alive");
@@ -98,7 +141,7 @@ namespace GrannyCoop
         {
             // v0.16.2: a dead peer lies where it fell (the game has no player
             // model; its ragdoll is colliders, a camera and a screen overlay).
-            bool visible = (HasTarget || RemoteDead) && remoteInGameplayScene && !FirstPersonHidden && !RemoteHidden;
+            bool visible = (HasTarget || RemoteDead || _prone) && remoteInGameplayScene && !FirstPersonHidden && !RemoteHidden;
             if (!visible)
             {
                 if (_root != null) _root.SetActive(false);
@@ -109,12 +152,30 @@ namespace GrannyCoop
 
             if (!_root.activeSelf) _root.SetActive(true);
             ApplyDeadLook(RemoteDead);
+            ShowHands(!RemoteDead && !_prone);
+            if (_prone && !RemoteDead)
+            {
+                // Face down (the figure's up axis along the look, its front to
+                // the floor), eyes at the hiding eye point, belly on the floor.
+                var rot = Quaternion.LookRotation(_proneLook) * Quaternion.Euler(90f, 0f, 0f);
+                var centre = _proneEye - _proneLook * (StandHeight * 0.43f);
+                centre.y = _proneFloor + 0.27f;
+                _root.transform.SetPositionAndRotation(centre, rot);
+                if (!Mathf.Approximately(_height, StandHeight)) { _height = StandHeight; ApplyHeight(); }
+                _rig?.PoseProne(dt);
+                _lastPos = _root.transform.position;
+                _speed = 0f;
+                return;
+            }
             if (RemoteDead)
             {
                 float k = 1f - Mathf.Exp(-6f * dt);
                 var lie = Quaternion.Euler(0f, _deadYaw, 0f) * Quaternion.Euler(90f, 0f, 0f);
-                _root.transform.position = Vector3.Lerp(_root.transform.position, _deadAt + Vector3.up * 0.3f, k);
+                _root.transform.position = Vector3.Lerp(_root.transform.position, _deadAt + Vector3.up * (0.15f * HumanRig.Scale), k);
                 _root.transform.rotation = Quaternion.Slerp(_root.transform.rotation, lie, k);
+                _rig?.Pose(dt, 0f, 0f, 0f, false, false);
+                _lastPos = _root.transform.position;
+                _speed = 0f;
                 return;
             }
 
@@ -130,14 +191,32 @@ namespace GrannyCoop
 
             float t = 1f - Mathf.Exp(-14f * dt);
             var p = _root.transform.position;
-            p = Vector3.Lerp(p, Target + Vector3.up * (_height * 0.5f), t);
+            p = Vector3.Lerp(p, Target + Vector3.up * (_height * 0.5f - FeetDrop), t);
             _root.transform.position = p;
 
             var q = Quaternion.Euler(0f, TargetYaw, 0f);
             _root.transform.rotation = Quaternion.Slerp(_root.transform.rotation, q, t);
 
-            if (_nose != null)
-                _nose.localRotation = Quaternion.Euler(TargetPitch, 0f, 0f);
+            // Walk speed from the smoothed motion of the root (not the raw
+            // network target, which arrives in steps). Signed along the facing
+            // so walking backwards runs the cycle backwards.
+            if (dt > 1e-4f)
+            {
+                var d = _root.transform.position - _lastPos; d.y = 0f;
+                float raw = d.magnitude > 1.5f ? 0f : Mathf.Min(d.magnitude / dt, 4f);   // a jump is a teleport
+                float sign = Vector3.Dot(d, _root.transform.forward) < -0.01f ? -1f : 1f;
+                _speed = Mathf.Lerp(_speed, raw * sign, 1f - Mathf.Exp(-8f * dt));
+            }
+            _lastPos = _root.transform.position;
+            if (_rig != null)
+            {
+                float crouch = Mathf.InverseLerp(StandHeight, CrouchHeight, _height);
+                _rig.Pose(dt, _speed, crouch, TargetPitch, _held != null, _light != null);
+                // The anchors follow the posed hands; their rotation stays the
+                // peer's facing (and pitch for a flashlight), as before.
+                if (_hand != null) _hand.position = _rig.RightHand.position;
+                if (_lhand != null) _lhand.position = _rig.LeftHand.position;
+            }
             // A flashlight points where the peer looks; a lantern hangs.
             if (_lhand != null)
                 _lhand.localRotation = Quaternion.Euler(_lhandAims ? TargetPitch : 0f, 0f, 0f);
@@ -149,6 +228,9 @@ namespace GrannyCoop
         private float _deadYaw;
         private bool _deadLook;
 
+        private Vector3 _lastPos;
+        private float _speed;
+
         /// <summary>Lying: darker, nothing in the hands.</summary>
         private void ApplyDeadLook(bool dead)
         {
@@ -156,68 +238,74 @@ namespace GrannyCoop
             _deadLook = dead;
             try
             {
-                if (_material != null && _material.HasProperty("_Color"))
-                    _material.color = dead ? new Color(0.35f, 0.08f, 0.08f, 1f) : new Color(0.25f, 0.65f, 1f, 1f);
-                if (_hand != null) _hand.gameObject.SetActive(!dead);
-                if (_lhand != null) _lhand.gameObject.SetActive(!dead);
-                if (_nose != null) _nose.gameObject.SetActive(!dead);
+                _rig?.SetDead(dead);
             }
             catch { }
         }
 
-        /// <summary>Height of the capsule in metres; the root is at its centre.</summary>
+        private bool _handsShown = true;
+
+        /// <summary>Nothing in the hands while lying (dead or under a bed).</summary>
+        private void ShowHands(bool on)
+        {
+            if (on == _handsShown) return;
+            _handsShown = on;
+            try
+            {
+                if (_hand != null) _hand.gameObject.SetActive(on);
+                if (_lhand != null) _lhand.gameObject.SetActive(on);
+            }
+            catch { }
+        }
+
+        /// <summary>The root sits half the current height above the feet; the
+        /// rig's feet go down by the same amount.</summary>
         private void ApplyHeight()
         {
-            if (_body != null)
-                _body.localScale = new Vector3(0.6f, _height / BaseCapsuleHeight, 0.6f);
-            if (_nose != null)
-                _nose.localPosition = new Vector3(0f, _height * 0.82f, 0.30f);
-            if (_hand != null)
-                // The root is the capsule centre (feet + h/2), so +0.1h puts the
-                // anchor at ~0.6h above the feet: hand height, in front and to
-                // the right. 0.60h from the centre was above the head.
-                _hand.localPosition = new Vector3(0.30f, _height * 0.10f, 0.40f);
-            if (_lhand != null)
-                _lhand.localPosition = new Vector3(-0.30f, _height * 0.10f, 0.40f);
+            _rig?.SetFeet(-_height * 0.5f);
         }
 
         private void Create()
         {
-            // An empty root at the capsule's centre, so scaling the body does not
-            // also scale the nose and the hand anchor.
             _root = new GameObject(Name);
-            _root.transform.position = Target + Vector3.up * (_height * 0.5f);
+            _root.transform.position = Target + Vector3.up * (_height * 0.5f - FeetDrop);
             _root.transform.rotation = Quaternion.Euler(0f, TargetYaw, 0f);
+            _lastPos = _root.transform.position;
+            _speed = 0f;
 
-            var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-            body.name = "body";
-            var col = body.GetComponent<Collider>();
-            if (col != null) Object.Destroy(col);
-            body.transform.SetParent(_root.transform, false);
-            _body = body.transform;
-            _rend = body.GetComponent<Renderer>();
-
-            var nose = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            nose.name = "nose";
-            var ncol = nose.GetComponent<Collider>();
-            if (ncol != null) Object.Destroy(ncol);
-            nose.transform.SetParent(_root.transform, false);
-            nose.transform.localScale = new Vector3(0.18f, 0.14f, 0.30f);
-            _nose = nose.transform;
+            try
+            {
+                _rig = new HumanRig(_root.transform);
+                _rend = _rig.TorsoRenderer;
+            }
+            catch (System.Exception e)
+            {
+                LoggerUtil.Log("COOP avatar: human model FAILED, using a capsule: " + e.GetType().Name + ": " + e.Message);
+                _rig = null;
+                var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                body.name = "body";
+                var col = body.GetComponent<Collider>();
+                if (col != null) Object.Destroy(col);
+                body.transform.SetParent(_root.transform, false);
+                body.transform.localScale = new Vector3(0.6f, StandHeight / 2f, 0.6f);
+                _rend = body.GetComponent<Renderer>();
+            }
 
             var hand = new GameObject("hand");
             hand.transform.SetParent(_root.transform, false);
+            hand.transform.localPosition = new Vector3(0.30f, _height * 0.10f, 0.40f);
             _hand = hand.transform;
 
             var lhand = new GameObject("lefthand");
             lhand.transform.SetParent(_root.transform, false);
+            lhand.transform.localPosition = new Vector3(-0.30f, _height * 0.10f, 0.40f);
             _lhand = lhand.transform;
 
             ApplyHeight();
-            Tint(new Color(0.25f, 0.65f, 1f, 1f), body.GetComponent<Renderer>());
             if (_wantLightSrc != null) BuildLeftHand();
 
-            LoggerUtil.Log($"COOP avatar created at feet {Target}, height {_height:0.00}");
+            LoggerUtil.Log($"COOP avatar created at feet {Target}, height {_height:0.00}, " +
+                           (_rig != null ? $"human model ({_rig.PartCount} parts, shader {_rig.ShaderName})" : "capsule fallback"));
         }
 
         /// <summary>
@@ -397,28 +485,47 @@ namespace GrannyCoop
             return go.transform.InverseTransformPoint(b.center);
         }
 
-        private void Tint(Color color, Renderer target)
+        // ---- QA: a camera in front of the avatar (v0.17.0) ---------------------
+
+        private Camera _qaCam;
+        private Vector3 _qaDir;
+
+        /// <summary>QA only (--coop-avatarcam): render this end's screen from 2.4 m
+        /// in front of the avatar (the direction it faced when the camera was made),
+        /// with a lamp, so screenshots show the model in the dark house.</summary>
+        public void QaCamTick()
         {
-            try
+            if (_root == null || !_root.activeInHierarchy || RemoteDead) return;
+            var centre = _root.transform.position + Vector3.up * 0.05f;
+            if (_prone && _qaCam != null)
             {
-                var shader = Shader.Find("Standard");
-                if (shader == null) shader = Shader.Find("Unlit/Color");
-                if (shader == null) shader = Shader.Find("Sprites/Default");
-                if (shader == null)
-                {
-                    LoggerUtil.Log("COOP avatar tint skipped: no suitable shader in build");
-                    return;
-                }
-
-                _material = new Material(shader);
-                if (_material.HasProperty("_Color")) _material.color = color;
-
-                if (target != null) target.material = _material;
+                // Low, so the bed frame does not hide the body: 3 s in front of
+                // the bed, then 3 s from the side, alternating.
+                bool side = ((int)(Time.unscaledTime / 3f) & 1) == 1;
+                var right = Vector3.Cross(Vector3.up, _proneLook);
+                var p2 = side ? centre + right * 3.2f : _proneEye + _proneLook * 3.0f;
+                p2.y = _proneFloor + 0.45f;
+                _qaCam.transform.position = p2;
+                _qaCam.transform.rotation = Quaternion.LookRotation((side ? centre : _proneEye) - p2);
+                return;
             }
-            catch (System.Exception e)
+            if (_qaCam == null)
             {
-                LoggerUtil.Log("COOP avatar tint FAILED: " + e.GetType().Name + ": " + e.Message);
+                var go = new GameObject("GrannyCoop_QaAvatarCam");
+                _qaCam = go.AddComponent<Camera>();
+                _qaCam.depth = 100f;
+                _qaCam.nearClipPlane = 0.05f;
+                _qaCam.fieldOfView = 60f;
+                var lamp = go.AddComponent<Light>();
+                lamp.type = LightType.Point;
+                lamp.range = 8f;
+                lamp.intensity = 2.5f;
+                _qaDir = _root.transform.forward; _qaDir.y = 0f; _qaDir.Normalize();
+                LoggerUtil.Log("COOP avatar QA cam: on, looking back along " + (-_qaDir));
             }
+            var pos = centre + _qaDir * 5f + Vector3.up * 0.7f;
+            _qaCam.transform.position = pos;
+            _qaCam.transform.rotation = Quaternion.LookRotation(centre - pos);
         }
 
         public void Destroy()
@@ -426,14 +533,14 @@ namespace GrannyCoop
             ClearHeldItem();
             if (_root != null) Object.Destroy(_root);
             _root = null;
-            _body = null;
-            _nose = null;
+            _rig = null;
             _hand = null;
             _lhand = null;
             _light = null;
             _rend = null;
-            _material = null;
             _remoteDead = false;
+            _prone = false;
+            _handsShown = true;
             HasTarget = false;
             _height = StandHeight;
         }

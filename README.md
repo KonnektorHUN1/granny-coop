@@ -11,7 +11,7 @@ same on both screens.
 | Game | Granny (DVloper), Steam app 962400 |
 | Tested build | Steam buildid **26572705** (v1.3.5), Unity 6000.0.68f1, IL2CPP |
 | Loader | MelonLoader 0.7.3 (installed for you) |
-| Mod version | **0.16.3 (Beta)** |
+| Mod version | **0.17.0 (Beta)** |
 | Players | 2 (host + one guest) |
 | Connection | Steam friend invite (Steam P2P), or direct IP on UDP **47777** (LAN, Radmin VPN, ZeroTier, port forward) |
 
@@ -78,7 +78,9 @@ page) into `Mods\`.
 - House mechanics: roof, microwave, kitchen counter door, guillotine, window, sewer hatch
 - Car glovebox and car doors
 - Sauna door, sauna lock, sauna on/off
-- Hiding spots (beds, coffins, car), one player per spot
+- Hiding spots (beds, coffins, car), one player per spot; a friend under a bed is shown lying there
+- Human player model: a white figure at the real player height that walks, crouches, looks
+  around and holds items
 - Lantern / flashlight: each player takes their own, held in the left hand with real light
 - Granny: one Granny for both, she sees and chases either player
 - Granny hears both players: the guest's noises and things they knock over alert her
@@ -103,7 +105,6 @@ page) into `Mods\`.
 
 - Deaths other than Granny's catch: spider, falling, explosions (not tested yet)
 - Granny noticing the guest (the host emulates her eyes for the guest)
-- Player models are placeholders: your friend is a simple stand-in model for now
 - Hearing the objects your friend knocks over yourself (Granny does hear them)
 
 ### ⛔ Not working / in development

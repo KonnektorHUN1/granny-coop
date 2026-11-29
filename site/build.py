@@ -9,7 +9,7 @@ import sys
 
 OWNER = sys.argv[1] if len(sys.argv) > 1 else "OWNER"
 REPO = "granny-coop"
-VERSION = "0.16.3"
+VERSION = "0.17.0"
 GAME_BUILD = "v1.3.5 (buildid 26572705)"
 
 # key, title, blurb, bar fill (%), css colour variable
@@ -34,7 +34,8 @@ FEATURES = {
         ("World", "House mechanics", "Roof, microwave, kitchen counter door, guillotine, window, sewer hatch."),
         ("World", "Car glovebox and doors", ""),
         ("World", "Sauna", "Door, lock and on/off switch."),
-        ("Players", "Hiding spots", "Beds, coffins and the car. One player per spot."),
+        ("Players", "Hiding spots", "Beds, coffins and the car. One player per spot. A friend under a bed is shown lying there."),
+        ("Players", "Human player model", "Your friend is a white human figure at the real player height: it walks, crouches, looks around and holds items."),
         ("Items", "Lantern and flashlight", "Each player takes their own. Held in the left hand, with real light."),
         ("Granny", "One Granny for both", "She sees and chases either player. The host runs her."),
         ("Granny", "Granny hears both players", "Noises the guest makes, and things they knock over, alert Granny just like the host's do."),
@@ -55,7 +56,6 @@ FEATURES = {
     "buggy": [
         ("Death", "Spider, falling and explosion deaths", "Should work like Granny's catch, but nobody has tested them yet."),
         ("Granny", "Granny spotting the guest", "The host emulates Granny's eyes for the guest, so it can differ slightly from single player."),
-        ("Players", "Placeholder player models", "Your friend shows up as a simple stand-in model for now, not a finished character."),
         ("World", "Hearing your friend's knocked-over objects", "Granny hears them, but the sound may not play for you."),
     ],
     "broken": [
@@ -63,6 +63,33 @@ FEATURES = {
         ("Players", "More than 2 players", ""),
     ],
 }
+
+# Newest first. (version, date, headline, [notes]). The first one is shown open.
+PATCH_NOTES = [
+    ("0.17.0", "2026-11-29", "A real player model", [
+        "Your friend is now a white human figure instead of a placeholder: head, body, arms and legs with smooth joints.",
+        "It walks with swinging arms and legs, crouches by bending the knees, and its head follows where your friend looks.",
+        "It raises an arm for the item or light it is holding.",
+        "It is as tall as a real player and stands on the floor (the old model was too small and floated).",
+        "A friend hiding under a bed is shown lying face down under it. Coffins and the car still hide them completely.",
+    ]),
+    ("0.16.3", "2026-11-27", "Open Beta", [
+        "Revive is locked off for now (in development).",
+        "One-click installer 1.1.0, now in English. Host or join from the game's lobby.",
+    ]),
+    ("0.16.2", "2026-11-27", "Host death fix", [
+        "No black screen for the guest when the host dies.",
+        "Revive toggle on the Options page (off by default).",
+    ]),
+    ("0.16.1", "2026-11-27", "Revive fixes", [
+        "A revived player can pick things up again and the view no longer snaps back to the death spot.",
+        "A dead teammate's body lies on the floor. One revive per day.",
+    ]),
+    ("0.16.0", "2026-11-27", "Escape together", [
+        "Joint escape: both players must be close, and the escape plays on both screens.",
+        "First-person spectating of your teammate; Granny finishes her kill animation.",
+    ]),
+]
 
 DL = f"https://github.com/{OWNER}/{REPO}/releases/latest/download/GrannyCoop-Setup.exe"
 REL = f"https://github.com/{OWNER}/{REPO}/releases/latest"
@@ -113,13 +140,27 @@ def feature_groups():
     return "".join(tabs), "".join(panels)
 
 
+def patch_notes():
+    out = []
+    for i, (ver, date, head, notes) in enumerate(PATCH_NOTES):
+        items = "".join(f"<li>{e(n)}</li>" for n in notes)
+        latest = '<span class="pn-new">Latest</span>' if i == 0 else ""
+        out.append(
+            f'<details class="pn"{" open" if i == 0 else ""}>'
+            f'<summary><span class="pn-ver">v{e(ver)}</span><span class="pn-head">{e(head)}</span>{latest}'
+            f'<time datetime="{e(date)}">{e(date)}</time></summary>'
+            f'<ul>{items}</ul>'
+            f'<a class="pn-link" href="{GH}/releases/tag/v{e(ver)}">Release page ↗</a></details>')
+    return "".join(out)
+
+
 total, segs, legend = summary_bar()
 TABS, PANELS = feature_groups()
 page = (pathlib.Path(__file__).parent / "template.html").read_text(encoding="utf-8")
 for k, v in {
     "{{DL}}": DL, "{{OWNER}}": OWNER, "{{REPO}}": REPO, "{{REL}}": REL, "{{GH}}": GH, "{{VERSION}}": VERSION, "{{GAME_BUILD}}": GAME_BUILD,
     "{{TOTAL}}": str(total), "{{SEGS}}": segs, "{{LEGEND}}": legend, "{{TABS}}": TABS, "{{PANELS}}": PANELS,
-    "{{SYNCED}}": str(len(FEATURES["synced"])),
+    "{{SYNCED}}": str(len(FEATURES["synced"])), "{{PATCH_NOTES}}": patch_notes(),
 }.items():
     page = page.replace(k, v)
 out = pathlib.Path(__file__).parent.parent / "docs" / "index.html"
