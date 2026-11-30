@@ -3,7 +3,7 @@ using MelonLoader;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.17.1", "coop-anything")]
+[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.17.2", "coop-anything")]
 [assembly: MelonGame("DVloper", "Granny")]
 
 namespace GrannyCoop
@@ -130,7 +130,7 @@ namespace GrannyCoop
             _items.PlaceTest = _cfg.PlaceTest;
             _items.ItemProbe = _cfg.ItemProbe;
             _probe.DropVis = _cfg.DropVis;
-            LoggerUtil.Log($"COOP initialised v0.17.1 role={_cfg.Role} name='{_cfg.PlayerName}' " +
+            LoggerUtil.Log($"COOP initialised v0.17.2 role={_cfg.Role} name='{_cfg.PlayerName}' " +
                            $"addr={_cfg.Address}:{_cfg.Port} autoplay={_cfg.AutoPlay} probe={_cfg.Probe} " +
                            $"doortest={_cfg.DoorTest} itemtest={_cfg.ItemTest} placetest={_cfg.PlaceTest} iprobe={_cfg.ItemProbe} " +
                            $"dropvis={_cfg.DropVis} " +
@@ -171,6 +171,7 @@ namespace GrannyCoop
             _drops.IsHouseObject = _world.IsIndexed;
             _drops.Template = (t, n) => _world.Template(t, n);
             _world.OnDrop = (k, r) => _drops.OnMessage(k, r);
+            _well.QaTest = _cfg.WellTest;
             _world.OnWell = (k, r) => _well.OnMessage(k, r, _cfg.Role, _net.SendWorld);
             _world.OnHide = spot => _hide.OnMessage(spot);
             _world.OnRevive = Revive;
@@ -209,6 +210,7 @@ namespace GrannyCoop
             {
                 _net.Tick();
                 KeepWorldRunning();
+                KeepMenuCursorFree();
                 SendLocalState();
                 SyncGranny(UnityEngine.Time.unscaledDeltaTime);
                 _catch.Tick(UnityEngine.Time.unscaledDeltaTime, FindRoot("Player"), _remote,
@@ -657,6 +659,7 @@ namespace GrannyCoop
         public override void OnLateUpdate()
         {
             LateViewModel();
+            if (_menuCursorFree) FreeCursorNow();
             if (_net != null && _cfg != null && _scene == "Scene")
                 _well.LateTick(UnityEngine.Time.unscaledDeltaTime, _cfg.Role, _net.Connected, _net.SendWorld);
             _lobby?.TickRules(UnityEngine.Time.unscaledTime);
@@ -1180,6 +1183,69 @@ namespace GrannyCoop
                 LoggerUtil.Log($"COOP pause: Time.timeScale 0 -> 1, world kept running " +
                                $"(force #{_pauseForces}, death={_catch.LocalCaught})");
             }
+        }
+
+        // v0.17.2 (player report: "after pausing, Resume / Main Menu do nothing,
+        // the pause menu is stuck"). The game pauses by Time.timeScale = 0, so
+        // FixedUpdate stops while its menu is open. KeepWorldRunning puts the
+        // scale back to 1 for co-op, and FirstPersonController_Egen.FixedUpdate
+        // then keeps calling MouseLook.UpdateCursorLock, which locks the cursor
+        // again on the mouse click: the click never reaches the menu's buttons
+        // (QA 2026-11-30: lock=Locked at the Resume click, top=ResumeButton).
+        // While the in-game menu is open: lockCursor off, cursor free. When it
+        // closes the game's Resume has already hidden/locked the cursor; give
+        // MouseLook its lock back as it was before the pause.
+        private bool _menuCursorFree;
+        private float _menuCheckAt;
+        private void KeepMenuCursorFree()
+        {
+            if (_scene != "Scene" || _net == null || !_net.Connected) { if (_menuCursorFree) ReleaseMenuCursor(); return; }
+            if (!_menuCursorFree && !_pauseForced) return;
+            float now = UnityEngine.Time.unscaledTime;
+            if (_menuCursorFree && now < _menuCheckAt) { FreeCursorNow(); return; }
+            _menuCheckAt = now + 0.25f;
+            bool open = false;
+            try { open = GameObject.Find("InGameOptionMenu") != null; } catch { }
+            if (!open) { if (_menuCursorFree) ReleaseMenuCursor(); return; }
+            if (!_menuCursorFree)
+            {
+                _menuCursorFree = true;
+                LoggerUtil.Log("COOP pause: menu open, cursor kept free while the world runs");
+            }
+            try { var ml = MenuMouseLook(); if (ml != null && ml.lockCursor) ml.lockCursor = false; } catch { }
+            FreeCursorNow();
+        }
+
+        private static void FreeCursorNow()
+        {
+            try
+            {
+                if (UnityEngine.Cursor.lockState != CursorLockMode.None) UnityEngine.Cursor.lockState = CursorLockMode.None;
+                if (!UnityEngine.Cursor.visible) UnityEngine.Cursor.visible = true;
+            }
+            catch { }
+        }
+
+        private void ReleaseMenuCursor()
+        {
+            _menuCursorFree = false;
+            try
+            {
+                var ml = MenuMouseLook();
+                if (ml != null) { ml.m_cursorIsLocked = true; ml.lockCursor = true; }
+            }
+            catch { }
+            LoggerUtil.Log("COOP pause: menu closed, cursor lock handed back");
+        }
+
+        private UnityStandardAssets.Characters.FirstPerson.MouseLook MenuMouseLook()
+        {
+            if (_fpc == null)
+            {
+                foreach (var f in UnityEngine.Object.FindObjectsByType<UnityStandardAssets.Characters.FirstPerson.FirstPersonController_Egen>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                { _fpc = f; break; }
+            }
+            return _fpc != null ? _fpc.m_MouseLook : null;
         }
 
         // ---- QA-only movement driver ----------------------------------------

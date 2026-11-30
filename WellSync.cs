@@ -1,78 +1,64 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using UnityEngine;
 
 namespace GrannyCoop
 {
     /// <summary>
-    /// v0.17.1: the well (player report: "when using the winch handle to pull up
-    /// the rope from the well it wasn't synced").
+    /// The well winch (v0.17.1, rewritten in v0.17.2 after "the winch can't be
+    /// cranked by any player").
     ///
-    /// The game's well lives on a script whose class name is not known here (no
-    /// runtime dump on the dev PC); global-metadata shows one class with the
-    /// fields <c>playerVevar</c> (player cranks), <c>brunnsVevButton</c>,
-    /// <c>rope</c>, <c>winch</c>, <c>noMoreVev</c>, <c>vevInPlace</c>,
-    /// <c>brunnsLjud</c>. So the class is found at runtime by reflection over the
-    /// game assembly (any type with both <c>rope</c> and <c>winch</c>), and what
-    /// moves is mirrored generically:
-    ///   - the local transform pose + activeSelf of every Transform under
-    ///     <c>rope</c>, <c>winch</c> and the script's other well-named objects;
-    ///   - the script's well-named bool/int/float fields (never "player*").
-    /// The end whose player cranks (playerVevar, or any pose change while it
-    /// does not hold the peer's state) streams the pose at ~15 Hz; the other
-    /// end applies it and keeps re-applying it in LateUpdate, so the game's own
-    /// well script cannot pull it back, until its own player cranks.
-    /// Runs in LateUpdate: compare first (did the game move it this frame?),
-    /// then re-apply the held remote pose.
-    /// UNVERIFIED in a real run: see notes/SESSION-NOTES-2026-11-30.md.
+    /// What the game does (Cpp2IL ISIL of build 26572705, 2026-11-30):
+    ///   - <c>playerVevar</c> sits on the player's "BrunnsvevRay" object. Each
+    ///     Update it raycasts from the view; when it hits the "brunnsvev" tag and
+    ///     <c>vevInPlace</c> (the handle is on the well) and not <c>noMoreVev</c>
+    ///     (rope already up), it shows the crank button, and while its
+    ///     <c>playSound</c> flag is set it rotates <c>winch</c> (BrunnVevPinne)
+    ///     and translates <c>rope</c> (BrunnRep) up by deltaTime.
+    ///   - <c>vevaBrunnsVev</c> sets <c>playerVevar.playSound</c> while the crank
+    ///     key/button is held, so <c>playSound</c> = "this player is cranking".
+    ///   - <c>stopRopeTrigger</c> ends it at the top.
+    ///
+    /// v0.17.1 mirrored every field of that script (including <c>enabled</c>
+    /// and <c>vevInPlace</c>) and re-applied the peer's copy every frame, so a
+    /// player whose handle was placed got <c>vevInPlace=false</c> written back
+    /// and could not crank. Now:
+    ///   - only the rope and winch transforms move, and only while the sending
+    ///     player is cranking (<c>playSound</c>), plus one final pose;
+    ///   - the receiver applies each message once; nothing is held;
+    ///   - <c>vevInPlace</c> and <c>noMoreVev</c> only ever go false -> true
+    ///     from the peer (handle placed / rope up for everybody).
     /// </summary>
     internal sealed class WellSync
     {
-        public const byte KPose = 20, KReq = 21;
+        public const byte KPose = 20, KReq = 21;   // KReq is no longer sent (kept for old peers)
         private const float SendInterval = 1f / 15f;
-        private const float DriveTail = 3f;
-        private const int MaxParts = 200;
-        private const int Chunk = 18;
-
-        private static readonly Regex WellName = new Regex("rope|winch|bucket|hink|brunn|vev", RegexOptions.IgnoreCase);
-        private static readonly Regex SkipObj = new Regex("button|text|ljud|sound", RegexOptions.IgnoreCase);
-
-        private struct Pose
-        {
-            public Vector3 P; public Quaternion R; public Vector3 S; public bool A;
-        }
+        private const int MaxParts = 64;
 
         private object _script;
-        private PropertyInfo _gate;            // playerVevar (bool) if readable
-        private readonly List<PropertyInfo> _vals = new List<PropertyInfo>();
+        private PropertyInfo _cranking;   // playSound
+        private PropertyInfo _inPlace;    // vevInPlace
+        private PropertyInfo _noMore;     // noMoreVev
         private readonly List<Transform> _parts = new List<Transform>();
-        private Pose[] _seen;                  // pose after our last look / write
-        private float[] _seenVals;
-        private Pose[] _held;                  // the peer's pose, re-applied while not driving
-        private float[] _heldVals;
-        private bool _holding;
         private bool _found;
         private int _tries;
-        private float _scanAt;
-        private float _clock, _driveUntil, _sendAccum;
-        private bool _dirty, _finalPending;
-        private bool _requested;
+        private float _clock, _scanAt, _sendAccum;
+        private bool _wasCranking;
+        private bool _lastInPlace, _lastNoMore;
         public int Sent, Recv, Applied;
-
-        public bool Ready => _found;
+        /// <summary>QA (--coop-welltest, host): 40 s after binding, 4 s of fake
+        /// cranking: the rope and winch are moved here and sent as a crank.</summary>
+        public bool QaTest;
+        private float _qaAt = -1f;
 
         public void Reset()
         {
-            _script = null; _gate = null; _vals.Clear(); _parts.Clear();
-            _seen = null; _seenVals = null; _held = null; _heldVals = null;
-            _holding = false; _found = false; _tries = 0; _scanAt = 0f;
-            _clock = _driveUntil = _sendAccum = 0f; _dirty = _finalPending = false; _requested = false;
+            _script = null; _cranking = _inPlace = _noMore = null; _parts.Clear();
+            _found = false; _tries = 0; _clock = _scanAt = _sendAccum = 0f;
+            _wasCranking = false; _lastInPlace = _lastNoMore = false;
             Sent = Recv = Applied = 0;
         }
-
-        // ---- discovery ------------------------------------------------------
 
         private void Find()
         {
@@ -80,141 +66,63 @@ namespace GrannyCoop
             try
             {
                 var asm = typeof(Il2Cpp.EnemyAIGranny).Assembly;
-                Type wellType = null;
-                foreach (var t in asm.GetTypes())
-                {
-                    if (t.GetProperty("rope", BindingFlags.Public | BindingFlags.Instance) != null &&
-                        t.GetProperty("winch", BindingFlags.Public | BindingFlags.Instance) != null)
-                    { wellType = t; break; }
-                }
+                Type wellType = asm.GetType("Il2Cpp.playerVevar");
                 if (wellType == null)
-                {
-                    if (_tries == 1) LoggerUtil.Log("COOP well: no game type with rope+winch fields");
-                    return;
-                }
+                    foreach (var t in asm.GetTypes())
+                        if (t.Name == "playerVevar") { wellType = t; break; }
+                if (wellType == null) { if (_tries == 1) LoggerUtil.Log("COOP well: no playerVevar type"); return; }
 
                 MonoBehaviour inst = null;
-                var all = UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None);
-                foreach (var mb in all)
+                foreach (var mb in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 {
                     if (mb == null) continue;
                     string n;
                     try { n = mb.GetIl2CppType().Name; } catch { continue; }
-                    if (n != wellType.Name) continue;
+                    if (n != "playerVevar") continue;
                     if (inst == null || (!inst.isActiveAndEnabled && mb.isActiveAndEnabled)) inst = mb;
                 }
-                if (inst == null)
-                {
-                    if (_tries == 1) LoggerUtil.Log("COOP well: type " + wellType.Name + " has no instance in the scene (yet)");
-                    return;
-                }
+                if (inst == null) { if (_tries == 1) LoggerUtil.Log("COOP well: no playerVevar in the scene (yet)"); return; }
                 _script = Activator.CreateInstance(wellType, inst.Pointer);
 
-                bool dedicated = WellName.IsMatch(wellType.Name);
-                var roots = new List<Transform>();
-                var log = new System.Text.StringBuilder();
-                foreach (var p in wellType.GetProperties(BindingFlags.Public | BindingFlags.Instance))
-                {
-                    if (!p.CanRead || p.GetIndexParameters().Length > 0) continue;
-                    string pn = p.Name;
-                    var pt = p.PropertyType;
-                    if (pt == typeof(bool) || pt == typeof(float) || pt == typeof(int))
-                    {
-                        if (string.Equals(pn, "playerVevar", StringComparison.OrdinalIgnoreCase) && pt == typeof(bool)) { _gate = p; continue; }
-                        if (pn.IndexOf("player", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                        if (!p.CanWrite) continue;
-                        if (!dedicated && !WellName.IsMatch(pn)) continue;
-                        if (_vals.Count >= 16) continue;
-                        _vals.Add(p);
-                        log.Append(" val:").Append(pn);
-                    }
-                    else if (WellName.IsMatch(pn) && !SkipObj.IsMatch(pn))
-                    {
-                        Transform tr = null;
-                        try
-                        {
-                            var v = p.GetValue(_script);
-                            if (v is GameObject g) tr = g.transform;
-                            else if (v is Component c) tr = c.transform;
-                        }
-                        catch { }
-                        if (tr != null) { roots.Add(tr); log.Append(" obj:").Append(pn).Append('=').Append(tr.name); }
-                    }
-                }
+                const BindingFlags F = BindingFlags.Public | BindingFlags.Instance;
+                _cranking = wellType.GetProperty("playSound", F);
+                _inPlace = wellType.GetProperty("vevInPlace", F);
+                _noMore = wellType.GetProperty("noMoreVev", F);
+                if (_cranking != null && _cranking.PropertyType != typeof(bool)) _cranking = null;
+                if (_inPlace != null && _inPlace.PropertyType != typeof(bool)) _inPlace = null;
+                if (_noMore != null && _noMore.PropertyType != typeof(bool)) _noMore = null;
 
                 var seen = new HashSet<IntPtr>();
-                foreach (var r in roots)
+                foreach (var name in new[] { "rope", "winch" })
                 {
-                    foreach (var t in r.GetComponentsInChildren<Transform>(true))
+                    Transform root = null;
+                    try
                     {
-                        if (t == null || _parts.Count >= MaxParts) continue;
-                        if (seen.Add(t.Pointer)) _parts.Add(t);
+                        var v = wellType.GetProperty(name, F)?.GetValue(_script);
+                        if (v is GameObject g) root = g.transform;
+                        else if (v is Component c) root = c.transform;
                     }
+                    catch { }
+                    if (root == null) continue;
+                    foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                        if (t != null && _parts.Count < MaxParts && seen.Add(t.Pointer)) _parts.Add(t);
                 }
-                _seen = new Pose[_parts.Count];
-                for (int i = 0; i < _parts.Count; i++) _seen[i] = Read(_parts[i]);
-                _seenVals = ReadVals();
-                _found = _parts.Count > 0 || _vals.Count > 0;
-                LoggerUtil.Log("COOP well: bound " + wellType.Name + " on '" + inst.gameObject.name + "' parts=" + _parts.Count +
-                               " vals=" + _vals.Count + " gate=" + (_gate != null ? "playerVevar" : "-") +
-                               " dedicated=" + dedicated + log);
+                _lastInPlace = ReadBool(_inPlace);
+                _lastNoMore = ReadBool(_noMore);
+                _found = _cranking != null && _parts.Count > 0;
+                LoggerUtil.Log("COOP well: bound playerVevar on '" + inst.gameObject.name + "' parts=" + _parts.Count +
+                               " cranking=" + (_cranking != null ? "playSound" : "-") +
+                               " inPlace=" + (_inPlace != null ? _lastInPlace.ToString() : "-") +
+                               " noMore=" + (_noMore != null ? _lastNoMore.ToString() : "-") + (_found ? "" : " (not synced)"));
             }
-            catch (Exception e)
-            {
-                LoggerUtil.Log("COOP well: find FAILED: " + e.GetType().Name + ": " + e.Message);
-            }
+            catch (Exception e) { LoggerUtil.Log("COOP well: find FAILED: " + e.GetType().Name + ": " + e.Message); }
         }
 
-        private static Pose Read(Transform t)
+        private bool ReadBool(PropertyInfo p)
         {
-            return new Pose { P = t.localPosition, R = t.localRotation, S = t.localScale, A = t.gameObject.activeSelf };
+            if (p == null || _script == null) return false;
+            try { return (bool)p.GetValue(_script); } catch { return false; }
         }
-
-        private float[] ReadVals()
-        {
-            var v = new float[_vals.Count];
-            for (int i = 0; i < _vals.Count; i++)
-            {
-                try
-                {
-                    object o = _vals[i].GetValue(_script);
-                    if (o is bool b) v[i] = b ? 1f : 0f;
-                    else if (o is int n) v[i] = n;
-                    else if (o is float f) v[i] = f;
-                }
-                catch { }
-            }
-            return v;
-        }
-
-        private void WriteVals(float[] v)
-        {
-            for (int i = 0; i < _vals.Count && i < v.Length; i++)
-            {
-                try
-                {
-                    var pt = _vals[i].PropertyType;
-                    if (pt == typeof(bool)) _vals[i].SetValue(_script, v[i] > 0.5f);
-                    else if (pt == typeof(int)) _vals[i].SetValue(_script, (int)Math.Round(v[i]));
-                    else _vals[i].SetValue(_script, v[i]);
-                }
-                catch { }
-            }
-        }
-
-        private static bool Same(Pose a, Pose b)
-        {
-            return a.A == b.A && (a.P - b.P).sqrMagnitude < 1e-6f && (a.S - b.S).sqrMagnitude < 1e-6f &&
-                   Quaternion.Angle(a.R, b.R) < 0.1f;
-        }
-
-        private bool LocalGate()
-        {
-            if (_gate == null) return true;
-            try { return (bool)_gate.GetValue(_script); } catch { return false; }
-        }
-
-        // ---- per frame (LateUpdate) ----------------------------------------
 
         public void LateTick(float dt, CoopRole role, bool connected, Func<byte[], bool> send)
         {
@@ -222,160 +130,90 @@ namespace GrannyCoop
             _clock += dt;
             if (!_found)
             {
-                if (_tries >= 30 || _clock < _scanAt) return;
+                if (_tries >= 20 || _clock < _scanAt) return;
                 _scanAt = _clock + 3f;
                 Find();
                 if (!_found) return;
             }
-            if (connected && role == CoopRole.Join && !_requested)
-            {
-                _requested = true;
-                if (send(new[] { KReq })) Sent++;
-            }
+            if (!connected) { _wasCranking = false; return; }
 
-            bool gate = LocalGate();
-            if (gate) _driveUntil = _clock + DriveTail;
-            bool driving = _clock < _driveUntil;
-
-            // 1. Did the game move anything since we last looked / wrote?
-            bool changed = false;
-            for (int i = 0; i < _parts.Count; i++)
+            bool cranking = ReadBool(_cranking);
+            if (QaTest && role == CoopRole.Host)
             {
-                var t = _parts[i];
-                if (t == null) continue;
-                var now = Read(t);
-                if (!Same(now, _seen[i])) { changed = true; _seen[i] = now; }
-            }
-            var vals = ReadVals();
-            for (int i = 0; i < vals.Length; i++)
-                if (Math.Abs(vals[i] - _seenVals[i]) > 1e-4f) { changed = true; }
-            _seenVals = vals;
-
-            if (changed)
-            {
-                if (_holding && (driving || _gate == null))
+                if (_qaAt < 0f) _qaAt = _clock + 40f;
+                float k = _clock - _qaAt;
+                if (k >= 0f && k < 4f)
                 {
-                    _holding = false;
-                    LoggerUtil.Log("COOP well: local player took the winch");
+                    cranking = true;
+                    try { _parts[0].Translate(Vector3.up * dt * 0.3f); if (_parts.Count > 1) _parts[_parts.Count - 1].Rotate(0f, 0f, 200f * dt); } catch { }
+                    if (_inPlace != null && !ReadBool(_inPlace)) try { _inPlace.SetValue(_script, true); } catch { }
+                    if (k < dt * 2f) LoggerUtil.Log("COOP welltest: cranking from rope " + _parts[0].localPosition);
                 }
-                if (!_holding) { _dirty = true; _finalPending = true; }
+                else if (k >= 4f && k < 4f + dt * 1.5f) LoggerUtil.Log("COOP welltest: stopped, rope " + _parts[0].localPosition);
             }
+            bool inPlace = ReadBool(_inPlace), noMore = ReadBool(_noMore);
+            bool flagsNew = (inPlace && !_lastInPlace) || (noMore && !_lastNoMore);
+            _lastInPlace = inPlace; _lastNoMore = noMore;
 
-            // 2. Hold the peer's state against the game's own well script.
-            if (_holding) ApplyHeld();
-
-            // 3. Stream ours while it changes, then once more when it settles.
             _sendAccum += dt;
-            if (connected && _sendAccum >= SendInterval)
-            {
-                _sendAccum = 0f;
-                if (_dirty) { _dirty = false; SendAll(send); }
-                else if (_finalPending && !driving) { _finalPending = false; SendAll(send); }
-            }
+            if (cranking && _sendAccum >= SendInterval) { _sendAccum = 0f; SendPose(send, inPlace, noMore); }
+            else if ((!cranking && _wasCranking) || flagsNew) SendPose(send, inPlace, noMore);   // final pose / handle placed / rope up
+            if (cranking && !_wasCranking) LoggerUtil.Log("COOP well: local player cranks");
+            _wasCranking = cranking;
         }
 
-        private void ApplyHeld()
+        private void SendPose(Func<byte[], bool> send, bool inPlace, bool noMore)
         {
-            if (_held == null) return;
-            for (int i = 0; i < _parts.Count && i < _held.Length; i++)
+            using (var ms = new System.IO.MemoryStream(64 + _parts.Count * 30))
+            using (var w = new System.IO.BinaryWriter(ms))
             {
-                var t = _parts[i];
-                if (t == null) continue;
-                try
+                w.Write(KPose);
+                w.Write((byte)2);                               // format 2 (v0.17.2)
+                w.Write((byte)((inPlace ? 1 : 0) | (noMore ? 2 : 0)));
+                w.Write((byte)_parts.Count);
+                foreach (var t in _parts)
                 {
-                    var h = _held[i];
-                    if (t.gameObject.activeSelf != h.A) t.gameObject.SetActive(h.A);
-                    t.localPosition = h.P; t.localRotation = h.R; t.localScale = h.S;
-                    _seen[i] = h;
+                    var p = t.localPosition; var r = t.localRotation;
+                    w.Write(p.x); w.Write(p.y); w.Write(p.z);
+                    w.Write(r.x); w.Write(r.y); w.Write(r.z); w.Write(r.w);
                 }
-                catch { }
+                if (send(ms.ToArray())) Sent++;
             }
-            if (_heldVals != null) { WriteVals(_heldVals); _seenVals = (float[])_heldVals.Clone(); }
-        }
-
-        // ---- wire -------------------------------------------------------------
-
-        private void SendAll(Func<byte[], bool> send)
-        {
-            int n = _parts.Count;
-            int start = 0;
-            do
-            {
-                int cnt = Math.Min(Chunk, n - start);
-                using (var ms = new System.IO.MemoryStream(900))
-                using (var w = new System.IO.BinaryWriter(ms))
-                {
-                    w.Write(KPose);
-                    w.Write((ushort)n);
-                    w.Write((byte)_seenVals.Length);
-                    foreach (var v in _seenVals) w.Write(v);
-                    w.Write((byte)cnt);
-                    for (int i = start; i < start + cnt; i++)
-                    {
-                        var p = _seen[i];
-                        w.Write((ushort)i);
-                        w.Write((byte)(p.A ? 1 : 0));
-                        w.Write(p.P.x); w.Write(p.P.y); w.Write(p.P.z);
-                        w.Write(p.R.x); w.Write(p.R.y); w.Write(p.R.z); w.Write(p.R.w);
-                        w.Write(p.S.x); w.Write(p.S.y); w.Write(p.S.z);
-                    }
-                    if (send(ms.ToArray())) Sent++;
-                }
-                start += cnt;
-            } while (start < n);
         }
 
         public void OnMessage(byte kind, MsgReader r, CoopRole role, Func<byte[], bool> send)
         {
             Recv++;
-            if (!_found) return;
-            if (kind == KReq)
+            if (!_found || kind != KPose) return;
+            if (r.Byte() != 2) return;                          // v0.17.1 format: ignore
+            int flags = r.Byte();
+            int n = r.Byte();
+            if (n != _parts.Count)
             {
-                if (role == CoopRole.Host) SendAll(send);
+                if (Recv < 3) LoggerUtil.Log("COOP well: part count differs (peer " + n + ", here " + _parts.Count + "), ignored");
                 return;
             }
-            if (kind != KPose) return;
-            int total = r.Byte() | (r.Byte() << 8);
-            if (total != _parts.Count)
+            // Our own player is cranking: ours wins for now; the peer gets it.
+            if (ReadBool(_cranking)) return;
+            for (int i = 0; i < n; i++)
             {
-                if (Recv < 3) LoggerUtil.Log("COOP well: part count differs (peer " + total + ", here " + _parts.Count + "), ignored");
-                return;
+                var p = new Vector3(r.Float(), r.Float(), r.Float());
+                var q = new Quaternion(r.Float(), r.Float(), r.Float(), r.Float());
+                try { var t = _parts[i]; if (t != null) { t.localPosition = p; t.localRotation = q; } } catch { }
             }
-            // Our player is cranking right now: ours wins, the peer will get it.
-            if (_clock < _driveUntil && _gate != null) return;
-
-            int nv = r.Byte();
-            var vals = new float[nv];
-            for (int i = 0; i < nv; i++) vals[i] = r.Float();
-            int cnt = r.Byte();
-            if (_held == null || _held.Length != _parts.Count)
+            try
             {
-                _held = new Pose[_parts.Count];
-                for (int i = 0; i < _parts.Count; i++) _held[i] = _seen[i];
+                if ((flags & 1) != 0 && _inPlace != null && !ReadBool(_inPlace)) { _inPlace.SetValue(_script, true); _lastInPlace = true; LoggerUtil.Log("COOP well: handle placed by the peer"); }
+                if ((flags & 2) != 0 && _noMore != null && !ReadBool(_noMore)) { _noMore.SetValue(_script, true); _lastNoMore = true; LoggerUtil.Log("COOP well: rope is up (peer)"); }
             }
-            for (int k = 0; k < cnt; k++)
-            {
-                int idx = r.Byte() | (r.Byte() << 8);
-                var p = new Pose
-                {
-                    A = r.Byte() != 0,
-                    P = new Vector3(r.Float(), r.Float(), r.Float()),
-                    R = new Quaternion(r.Float(), r.Float(), r.Float(), r.Float()),
-                    S = new Vector3(r.Float(), r.Float(), r.Float()),
-                };
-                if (idx < _held.Length) _held[idx] = p;
-            }
-            if (nv == _vals.Count) _heldVals = vals;
-            if (!_holding) LoggerUtil.Log("COOP well: following the peer's winch");
-            _holding = true;
-            _dirty = _finalPending = false;
-            Applied++;
-            ApplyHeld();
+            catch { }
+            if (Applied++ == 0) LoggerUtil.Log("COOP well: following the peer's winch");
+            if (Applied % 15 == 0 || Applied < 3) LoggerUtil.Log("COOP well: peer rope -> " + (_parts.Count > 0 ? _parts[0].localPosition.ToString() : "-"));
         }
 
         public string Status()
         {
-            return "well=" + (_found ? (_holding ? "held" : "own") : "-") + " wellTx=" + Sent + " wellRx=" + Recv;
+            return "well=" + (_found ? (_wasCranking ? "crank" : "ok") : "-") + " wellTx=" + Sent + " wellRx=" + Recv;
         }
     }
 }

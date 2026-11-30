@@ -110,3 +110,52 @@ syncing. If the bound type turns out to be a big player class, narrow `_vals`.
 `ItemSync.cs`, `GrannyArbiter.cs`, `WellSync.cs` (new), `WorldSync.cs` (OnWell hook),
 `GrannyCoopMod.cs` (wiring, version), `GrannyCoop.csproj` (0.17.1), `README.md`,
 `CHANGELOG.md`, this file.
+
+---
+
+# Same day, later: 0.17.1 released, then 0.17.2
+
+## Build setup that now exists on the dev PC
+
+- `D:\granny-test` and `D:\granny-test2`: copies of the Steam game (buildid 26572705)
+  with MelonLoader 0.7.3 and `steam_appid.txt` (962400). Il2Cpp assemblies are generated.
+  Build: `$env:GRANNY_TEST='D:\granny-test'; tools\build-setup.ps1 -SkipDownload`
+  (payload already downloaded and hash-checked under `tools/setup/payload`).
+- `D:\granny-isil\IsilDump\`: Cpp2IL ISIL dump of the whole game (made with the
+  Cpp2IL that MelonLoader ships: `Cpp2IL.exe --game-path D:\granny-test --output-as isil
+  --output-to D:\granny-isil`). One `.txt` per class, e.g.
+  `Assembly-CSharp\playerVevar.txt`. **Use this instead of guessing from metadata strings.**
+- Pair test: start `D:\granny-test\Granny.exe --coop-host --coop-name=Host --coop-autoplay
+  --coop-port=47790 -screen-fullscreen 0 -screen-width 960 -screen-height 540`, then the
+  same in `granny-test2` with `--coop-join=127.0.0.1 --coop-name=Guest`. Logs:
+  `D:\granny-test*\MelonLoader\Latest.log`.
+- Git: commits must be authored as `KonnektorHUN1 <127798521+KonnektorHUN1@users.noreply.github.com>`
+  (this PC's global git identity is someone else's). Releases were made through the
+  GitHub REST API with the git credential manager's token (no `gh` on this PC).
+
+## v0.17.1 bugs found by the players, fixed in 0.17.2 (both verified in a pair run)
+
+**Winch could not be cranked by anyone.** The 0.17.1 WellSync bound `playerVevar`,
+found no "cranking" gate, and because the class name matched it mirrored *every*
+field (`enabled`, `layerMask`, `vevInPlace`, ...) and re-applied the peer's copy every
+LateUpdate. A player whose handle was placed got `vevInPlace=false` written back.
+From the ISIL: `playerVevar.Update` raycasts for tag `brunnsvev`, needs `vevInPlace`
+and !`noMoreVev`, and while `playSound` is true rotates `winch` (BrunnVevPinne) and
+translates `rope` (BrunnRep); `vevaBrunnsVev.Update` sets `playerVevar.playSound` while
+the crank key is held. Rewrite: send rope/winch local poses only while `playSound`
+(+ one final pose), apply each message once (no hold), `vevInPlace`/`noMoreVev` only
+false→true from the peer. Wire format byte 2 = format 2; 0.17.1 messages are ignored.
+QA: `--coop-welltest` (host fakes 4 s of cranking 40 s after binding); guest logged
+`following the peer's winch` and the rope positions.
+
+**Pause menu stuck (Resume / Main Menu did nothing) while connected.** Not the menu
+code (its buttons don't read timeScale). `KeepWorldRunning` keeps `Time.timeScale = 1`
+during the pause, so `FirstPersonController_Egen.FixedUpdate` keeps running, and it
+calls `MouseLook.UpdateCursorLock` every step, which re-locks the cursor on the click.
+Diagnostic showed `lock=Locked top=ResumeButton` at the click. Single player never runs
+FixedUpdate during the pause. Fix (`GrannyCoopMod.KeepMenuCursorFree`): while
+`InGameOptionMenu` is active and the mod is connected, `m_MouseLook.lockCursor=false`
+and the cursor is kept unlocked/visible; when the menu closes, `m_cursorIsLocked=true`
+and `lockCursor=true` are handed back. Verified: Resume, Main Menu → No → Resume.
+
+Still not player-tested: the 0.17.1 item-hand and Granny-targeting fixes.

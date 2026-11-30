@@ -2,6 +2,7 @@
 
 Newest first. Versions before 0.9 are the upstream mod's.
 
+- v0.17.2: pause menu works again while connected (Resume / Main Menu were stuck); the well winch can be cranked again and the rope moves for both players
 - v0.17.1: a teammate's pickup no longer lands in your hand (drop key dropped their item); Granny loses a guest she can't see and turns to a visible host; well winch/rope synced (untested)
 - v0.17.0: human player model (white, animated, real player height, on the floor); a player under a bed is shown lying there
 - v0.16.3: revive locked off (in development); English one-click installer 1.1.0
