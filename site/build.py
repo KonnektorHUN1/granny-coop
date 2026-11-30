@@ -11,7 +11,7 @@ OWNER = sys.argv[1] if len(sys.argv) > 1 else "OWNER"
 REPO = "granny-coop"
 VERSION = "0.17.1"
 # Versions in PATCH_NOTES that have no GitHub release (and installer) yet.
-UNRELEASED = {"0.17.1"}
+UNRELEASED = set()
 GAME_BUILD = "v1.3.5 (buildid 26572705)"
 
 # key, title, blurb, bar fill (%), css colour variable
