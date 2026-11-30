@@ -146,7 +146,7 @@ def patch_notes():
         items = "".join(f"<li>{e(n)}</li>" for n in notes)
         latest = '<span class="pn-new">Latest</span>' if i == 0 else ""
         out.append(
-            f'<details class="pn"{" open" if i == 0 else ""}>'
+            f'<details class="pn wood"{" open" if i == 0 else ""}>'
             f'<summary><span class="pn-ver">v{e(ver)}</span><span class="pn-head">{e(head)}</span>{latest}'
             f'<time datetime="{e(date)}">{e(date)}</time></summary>'
             f'<ul>{items}</ul>'
@@ -167,4 +167,7 @@ out = pathlib.Path(__file__).parent.parent / "docs" / "index.html"
 out.parent.mkdir(exist_ok=True)
 out.write_text(page, encoding="utf-8")
 (out.parent / ".nojekyll").write_text("", encoding="utf-8")
+# The page loads ./laugh1.mp3 and ./laugh2.mp3 for the distant laughs.
+for mp3 in (pathlib.Path(__file__).parent / "audio").glob("*.mp3"):
+    (out.parent / mp3.name).write_bytes(mp3.read_bytes())
 print("wrote", out, f"({total} features)")
