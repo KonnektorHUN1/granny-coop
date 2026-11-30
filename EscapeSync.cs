@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using Il2Cpp;
@@ -24,13 +25,13 @@ namespace GrannyCoop
         public const byte Door = 1, Car = 2, Cellar = 3;
         public const float Reach = 6f;
 
+        /// <summary>v0.18.0: one other player, as the escape needs to know them.</summary>
+        public struct Mate { public string Name; public bool Dead; public bool Known; public Vector3 Pos; }
+
         // Set by the mod every frame.
         public static bool Connected;
-        public static bool PeerDead;
         public static bool LocalDead;
-        public static Vector3 PeerPos;
-        public static bool PeerKnown;
-        public static string PeerName = "";
+        public static Func<List<Mate>> Mates = () => new List<Mate>();
         public static Func<Vector3?> LocalPos = () => null;
         public static Func<byte[], bool> Send = _ => false;
 
@@ -74,13 +75,23 @@ namespace GrannyCoop
         /// <summary>May this end escape now? Says why not on screen.</summary>
         private static bool Gate(byte kind)
         {
-            if (_passing || !Connected || PeerDead || LocalDead) return true;
+            if (_passing || !Connected || LocalDead) return true;
+            // v0.18.0: every living teammate must be within reach; the dead are
+            // left behind.
             var me = LocalPos();
-            if (me.HasValue && PeerKnown && Vector3.Distance(me.Value, PeerPos) <= Reach) return true;
-            Message = "Your teammate must be with you to escape";
+            var far = new List<string>();
+            int living = 0;
+            foreach (var m in Mates())
+            {
+                if (m.Dead) continue;
+                living++;
+                if (me.HasValue && m.Known && Vector3.Distance(me.Value, m.Pos) <= Reach) continue;
+                far.Add(m.Name + " (" + (me.HasValue && m.Known ? Vector3.Distance(me.Value, m.Pos).ToString("F1") + " m)" : "not in reach)"));
+            }
+            if (far.Count == 0) return true;
+            Message = living == 1 ? "Your teammate must be with you to escape" : "All your teammates must be with you to escape";
             MessageUntil = Time.unscaledTime + 3f;
-            LoggerUtil.Log("COOP escape: " + Name(kind) + " blocked, teammate is " +
-                           (me.HasValue && PeerKnown ? Vector3.Distance(me.Value, PeerPos).ToString("F1") + " m away" : "not in reach"));
+            LoggerUtil.Log("COOP escape: " + Name(kind) + " blocked, too far: " + string.Join(", ", far));
             return false;
         }
 
@@ -88,7 +99,9 @@ namespace GrannyCoop
         {
             if (_passing) return;   // the peer's escape we are mirroring
             Escaping = kind;
-            LeftBehind = Connected && PeerDead && !string.IsNullOrEmpty(PeerName) ? PeerName : null;
+            var dead = new List<string>();
+            if (Connected) foreach (var m in Mates()) if (m.Dead && !string.IsNullOrEmpty(m.Name)) dead.Add(m.Name);
+            LeftBehind = dead.Count > 0 ? string.Join(" & ", dead) : null;
             LoggerUtil.Log("COOP escape: " + Name(kind) + " escape started" + (LeftBehind != null ? ", " + LeftBehind + " is left behind" : ""));
             if (Connected) for (int i = 0; i < 3; i++) Send(new byte[] { KEscape, kind });
         }
@@ -117,13 +130,13 @@ namespace GrannyCoop
 
         /// <summary>The teammate escaped: run the same escape here, or, if this
         /// player is dead, stay behind and follow them to the menu.</summary>
-        public static void OnMessage(byte kind, GameObject localPlayer)
+        public static void OnMessage(byte kind, string who, GameObject localPlayer)
         {
             if (Escaping != 0 || PeerEscaped) return;
             if (LocalDead)
             {
                 PeerEscaped = true;
-                Message = PeerName + " escaped - you were left behind";
+                Message = who + " escaped - you were left behind";
                 MessageUntil = Time.unscaledTime + 30f;
                 LoggerUtil.Log("COOP escape: peer escaped by " + Name(kind) + ", we are left behind");
                 return;

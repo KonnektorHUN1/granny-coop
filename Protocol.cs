@@ -6,8 +6,8 @@ using System.Text;
 namespace GrannyCoop
 {
     /// <summary>
-    /// Wire format, v1. Every datagram starts with the 4-byte magic, one type
-    /// byte and a 4-byte sequence number. Datagrams are small (well under the
+    /// Wire format. Every datagram starts with the 4-byte magic, one type
+    /// byte, a 4-byte sequence number and the sender's player id (v5). Datagrams are small (well under the
     /// 1200-byte MTU budget) and never fragmented at this layer.
     /// </summary>
     internal enum MsgType : byte
@@ -23,7 +23,8 @@ namespace GrannyCoop
         Item = 9,    // both ways, inventory have-flags, on change + snapshots
         Catch = 10,
         Lobby = 11,
-        World = 12,  // both ways, generic world state: actives, clips, bodies (v0.13.0)  // both ways, menu lobby: host settings, start (v0.11.0)  // both ways, player caught / alive again, on edge
+        World = 12,  // both ways, generic world state: actives, clips, bodies (v0.13.0)
+        Roster = 13, // host -> guests, who is in the session: (id, name)* (v0.18.0)
     }
 
     internal static class Protocol
@@ -32,7 +33,11 @@ namespace GrannyCoop
         // v2: items carry an owner byte (0 none, 1 host, 2 guest), so the end
         // that received a pickup shows it on the other player's avatar instead
         // of its own hand; player state carries a crouch flag.
-        public const byte Version = 4;
+        // v5 (0.18.0): up to three players. Every datagram carries the sender's
+        // player id (host 0, guests 1 and 2) after the sequence number; the host
+        // forwards a guest's messages to the other guest unchanged.
+        public const byte Version = 5;
+        public const int MaxPlayers = 3;
         public const int MaxDatagram = 1024;
 
         // State flags
@@ -73,12 +78,13 @@ namespace GrannyCoop
         private readonly MemoryStream _ms = new MemoryStream(128);
         private readonly BinaryWriter _bw;
 
-        public MsgWriter(MsgType type, uint seq)
+        public MsgWriter(MsgType type, uint seq, byte from)
         {
             _bw = new BinaryWriter(_ms, Encoding.UTF8, true);
             _bw.Write(Protocol.Magic);
             _bw.Write((byte)type);
             _bw.Write(seq);
+            _bw.Write(from);
         }
 
         public MsgWriter Byte(byte v) { _bw.Write(v); return this; }
@@ -98,7 +104,12 @@ namespace GrannyCoop
 
         public MsgType Type { get; }
         public uint Seq { get; }
+        /// <summary>The player who wrote the message (host 0, guests 1-2).</summary>
+        public byte From { get; }
         public bool Valid { get; }
+        /// <summary>The first body byte (a sub-kind for most types), or 255.</summary>
+        public byte Peek { get; }
+        public const int HeaderSize = 10;
 
         public MsgReader(byte[] data, int length)
         {
@@ -106,9 +117,11 @@ namespace GrannyCoop
             {
                 var ms = new MemoryStream(data, 0, length, false);
                 _br = new BinaryReader(ms, Encoding.UTF8);
-                Valid = _br.ReadUInt32() == Protocol.Magic;
+                Valid = _br.ReadUInt32() == Protocol.Magic && length >= HeaderSize;
                 Type = (MsgType)_br.ReadByte();
                 Seq = _br.ReadUInt32();
+                From = _br.ReadByte();
+                Peek = length > HeaderSize ? data[HeaderSize] : (byte)255;
             }
             catch
             {

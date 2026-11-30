@@ -626,18 +626,18 @@ namespace GrannyCoop
 
         // ---- receive ------------------------------------------------------------------
 
-        public Action<byte> OnHide;   // kind 6: the peer's hiding spot (HideSync)
-        public Action OnRevive;       // kind 12: the teammate revived us (v0.16.0)
-        public Action<byte> OnEscape; // kind 13: the teammate escaped (v0.16.0)
+        public Action<byte, byte> OnHide;   // kind 6: (from, spot) a player's hiding spot (HideSync)
+        public Action<byte, byte> OnRevive; // kind 12: (from, target) a teammate revived a player (v0.16.0)
+        public Action<byte, byte> OnEscape; // kind 13: (from, kind) a teammate escaped (v0.16.0)
         public Action<byte, MsgReader> OnDrop;   // kinds 7-9: DropSync
         public Action<byte, MsgReader> OnWell;   // kinds 20-21: WellSync (v0.17.1)
 
         public void OnMessage(MsgReader r, CoopRole role, Func<byte[], bool> send)
         {
             byte kind = r.Byte();
-            if (kind == 6) { OnHide?.Invoke(r.Byte()); return; }
-            if (kind == 12) { OnRevive?.Invoke(); return; }
-            if (kind == EscapeSync.KEscape) { OnEscape?.Invoke(r.Byte()); return; }
+            if (kind == 6) { OnHide?.Invoke(r.From, r.Byte()); return; }
+            if (kind == 12) { OnRevive?.Invoke(r.From, r.Byte()); return; }
+            if (kind == EscapeSync.KEscape) { OnEscape?.Invoke(r.From, r.Byte()); return; }
             if (kind == EscapeSync.KProgress) { uint pm = r.Byte() | ((uint)r.Byte() << 8) | ((uint)r.Byte() << 16) | ((uint)r.Byte() << 24); EscapeSync.OnProgress(pm); return; }
             if ((kind >= DropSync.KSpawn && kind <= DropSync.KDespawn) || kind == DropSync.KList) { OnDrop?.Invoke(kind, r); return; }
             if (kind == WellSync.KPose || kind == WellSync.KReq) { OnWell?.Invoke(kind, r); return; }

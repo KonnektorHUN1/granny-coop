@@ -33,7 +33,11 @@ namespace GrannyCoop
         private readonly List<Spot> _spots = new List<Spot>();
         private bool _bound;
         private float _bindAccum, _sendAccum;
-        private byte _remote = None, _shownRemote = None, _lastSent = 254;
+        // v0.18.0: each other player's spot, by player id; the spots now shown taken.
+        private readonly Dictionary<byte, byte> _remote = new Dictionary<byte, byte>();
+        private readonly HashSet<byte> _shown = new HashSet<byte>();
+        private bool _dirty;
+        private byte _lastSent = 254;
 
         public byte Local { get; private set; } = None;
         public bool Bound => _bound;
@@ -53,7 +57,8 @@ namespace GrannyCoop
         {
             foreach (var g in gos) { try { if (g != null) _views.Add(g.transform); } catch { } }
         }
-        public byte Remote => _remote;
+        /// <summary>The spot player id hides in, or None.</summary>
+        public byte RemoteSpot(byte id) => _remote.TryGetValue(id, out var s) ? s : None;
 
         private static Transform CamOf(GameObject go)
         {
@@ -62,15 +67,19 @@ namespace GrannyCoop
 
         /// <summary>v0.17.0: the peer hides under a bed; the eye point and the
         /// way that bed's hiding view looks (out from under the bed).</summary>
-        public bool RemoteUnderBed(out Vector3 eye, out Vector3 look)
+        public bool RemoteUnderBed(byte id, out Vector3 eye, out Vector3 look)
         {
             eye = Vector3.zero; look = Vector3.forward;
-            if (_remote == None || _remote >= _spots.Count) return false;
-            var cam = _spots[_remote].BedCam;
+            byte spot = RemoteSpot(id);
+            if (spot == None || spot >= _spots.Count) return false;
+            var cam = _spots[spot].BedCam;
             if (cam == null) return false;
             try { eye = cam.position; look = cam.forward; return true; } catch { return false; }
         }
-        public bool RemoteHiding => _remote != None;
+        public bool RemoteHiding(byte id) => RemoteSpot(id) != None;
+
+        /// <summary>A player left the session: its spot is free again.</summary>
+        public void Forget(byte id) { if (_remote.Remove(id)) _dirty = true; }
 
         public void Reset()
         {
@@ -78,7 +87,7 @@ namespace GrannyCoop
             _spots.Clear();
             _views.Clear();
             _bound = false;
-            _remote = None; _shownRemote = None; _lastSent = 254;
+            _remote.Clear(); _shown.Clear(); _dirty = false; _lastSent = 254;
             Local = None;
         }
 
@@ -139,53 +148,61 @@ namespace GrannyCoop
                 _lastSent = local;
                 send(new byte[] { 6, local });
             }
-            if (!connected) _remote = None;
+            if (!connected && _remote.Count > 0) { _remote.Clear(); _dirty = true; }
 
-            if (_remote != _shownRemote) Apply();
+            if (_dirty) Apply();
         }
 
-        public void OnMessage(byte spot)
+        public void OnMessage(byte from, byte spot)
         {
             if (spot != None && spot >= _spots.Count) spot = None;
-            if (spot != _remote)
-                LoggerUtil.Log("COOP hide: peer " + (spot == None ? "left the hiding spot" : "hides in " + _spots[spot].Name));
-            _remote = spot;
+            byte before = RemoteSpot(from);
+            if (spot != before)
+                LoggerUtil.Log("COOP hide: player " + from + " " + (spot == None ? "left the hiding spot" : "hides in " + _spots[spot].Name));
+            if (spot == None) _remote.Remove(from); else _remote[from] = spot;
+            if (spot != before) _dirty = true;
         }
 
         private void Apply()
         {
+            _dirty = false;
             Unapply();
-            _shownRemote = _remote;
-            if (_remote == None) return;
-            var s = _spots[_remote];
-            try
+            foreach (var spot in _remote.Values)
             {
-                // Taken: nobody else can hide here (unless we already are).
-                if (Local != _remote) s.Script.enabled = false;
-                if (s.Lid != null)
+                if (spot >= _spots.Count || !_shown.Add(spot)) continue;
+                var s = _spots[spot];
+                try
                 {
-                    var e = s.Lid.transform.localEulerAngles;
-                    s.Lid.transform.localEulerAngles = new Vector3(s.LidClosedX, e.y, e.z);
+                    // Taken: nobody else can hide here (unless we already are).
+                    if (Local != spot) s.Script.enabled = false;
+                    if (s.Lid != null)
+                    {
+                        var e = s.Lid.transform.localEulerAngles;
+                        s.Lid.transform.localEulerAngles = new Vector3(s.LidClosedX, e.y, e.z);
+                    }
                 }
+                catch (Exception e) { LoggerUtil.Log("COOP hide: apply FAILED: " + e.Message); }
             }
-            catch (Exception e) { LoggerUtil.Log("COOP hide: apply FAILED: " + e.Message); }
         }
 
         private void Unapply()
         {
-            if (_shownRemote == None || _shownRemote >= _spots.Count) { _shownRemote = None; return; }
-            var s = _spots[_shownRemote];
-            try
+            foreach (var spot in _shown)
             {
-                s.Script.enabled = true;
-                if (s.Lid != null && Local != _shownRemote)
+                if (spot >= _spots.Count) continue;
+                var s = _spots[spot];
+                try
                 {
-                    var e = s.Lid.transform.localEulerAngles;
-                    s.Lid.transform.localEulerAngles = new Vector3(s.LidOpenX, e.y, e.z);
+                    s.Script.enabled = true;
+                    if (s.Lid != null && Local != spot)
+                    {
+                        var e = s.Lid.transform.localEulerAngles;
+                        s.Lid.transform.localEulerAngles = new Vector3(s.LidOpenX, e.y, e.z);
+                    }
                 }
+                catch { }
             }
-            catch { }
-            _shownRemote = None;
+            _shown.Clear();
         }
 
         /// <summary>QA (--coop-hidetest): hide in the first spot the game's own
@@ -210,6 +227,11 @@ namespace GrannyCoop
             return -1;
         }
 
-        public string Status() => "hide=" + (Local == None ? "-" : _spots[Local].Name) + "/" + (_remote == None ? "-" : (_remote < _spots.Count ? _spots[_remote].Name : "?"));
+        public string Status()
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var kv in _remote) sb.Append(sb.Length > 0 ? "," : "").Append(kv.Key).Append(':').Append(kv.Value < _spots.Count ? _spots[kv.Value].Name : "?");
+            return "hide=" + (Local == None ? "-" : _spots[Local].Name) + "/" + (sb.Length > 0 ? sb.ToString() : "-");
+        }
     }
 }

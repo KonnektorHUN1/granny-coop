@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using Il2CppInterop.Runtime;
 using UnityEngine;
 using UnityEngine.UI;
@@ -649,11 +650,24 @@ namespace GrannyCoop
                 string me = MyName;
                 if (net != null)
                 {
-                    string other = Connected ? (string.IsNullOrEmpty(net.RemoteName) ? "friend" : net.RemoteName) : "waiting...";
-                    string host = IsHost ? me : other;
-                    string guest = IsHost ? other : me;
+                    // v0.18.0: host and up to two guests, in player order.
+                    string host = IsHost ? me : (Connected ? net.NameOf(CoopNet.HostId) : "waiting...");
                     GUI.Label(new Rect(x, y, W * 0.3f, line), "Host: " + host, _text); y += line;
-                    GUI.Label(new Rect(x, y, W * 0.3f, line), "Guest: " + guest, _text); y += line * 1.3f;
+                    int shown = 0;
+                    for (byte id = 1; id < Protocol.MaxPlayers; id++)
+                    {
+                        string g = null;
+                        if (!IsHost && id == net.LocalId) g = me;
+                        else if (Connected && net.Others.Contains(id)) g = net.NameOf(id);
+                        if (g == null) continue;
+                        GUI.Label(new Rect(x, y, W * 0.3f, line), "Guest: " + g, _text); y += line;
+                        shown++;
+                    }
+                    if (shown < Protocol.MaxPlayers - 1 && IsHost)
+                    {
+                        GUI.Label(new Rect(x, y, W * 0.3f, line), "Guest: " + (shown == 0 ? "waiting..." : "(room for 1 more)"), _text); y += line;
+                    }
+                    y += line * 0.3f;
                 }
                 else y += line * 0.3f;
 

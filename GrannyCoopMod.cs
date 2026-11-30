@@ -1,9 +1,11 @@
 ﻿using System;
+using System.Collections.Generic;
+using System.Linq;
 using MelonLoader;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.17.2", "coop-anything")]
+[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.18.0", "coop-anything")]
 [assembly: MelonGame("DVloper", "Granny")]
 
 namespace GrannyCoop
@@ -12,7 +14,22 @@ namespace GrannyCoop
     {
         private CoopConfig _cfg;
         private CoopNet _net;
-        private readonly RemoteAvatar _remote = new RemoteAvatar();
+        // v0.18.0: one avatar per other player, by player id (host 0, guests 1-2).
+        private readonly SortedDictionary<byte, RemoteAvatar> _avatars = new SortedDictionary<byte, RemoteAvatar>();
+        private readonly HashSet<byte> _arbDead = new HashSet<byte>();
+        private byte _reviveTarget = 255;
+
+        private RemoteAvatar AvatarFor(byte id)
+        {
+            if (!_avatars.TryGetValue(id, out var a)) { a = new RemoteAvatar(id); _avatars[id] = a; }
+            return a;
+        }
+        private IReadOnlyList<byte> Others => _net != null ? _net.Others : (IReadOnlyList<byte>)Array.Empty<byte>();
+        private bool AllOthersDead() => _catch.AllCaught(Others);
+        private RemoteAvatar Spectated => _avatars.TryGetValue(_catch.SpectateId, out var a) ? a : null;
+        private RemoteAvatar FirstOther => _avatars.Values.FirstOrDefault();
+        private string NameOf(byte id) => _net != null && id != 255 ? _net.NameOf(id) : "teammate";
+        private void DestroyAvatars() { foreach (var a in _avatars.Values) a.Destroy(); }
         private readonly RemoteGranny _granny = new RemoteGranny();
         private readonly GrannyArbiter _arb = new GrannyArbiter();
         private readonly SpectatorLabel _label = new SpectatorLabel();
@@ -42,7 +59,6 @@ namespace GrannyCoop
         private bool _lightQaDone;
         private bool _grannyFreed;
         private float _sceneClock;
-        private bool _arbRemoteDead;
         private float _lureAccum;
         private int _lures;
         private readonly DoorSync _doors = new DoorSync();
@@ -123,14 +139,14 @@ namespace GrannyCoop
             _cfg = CoopConfig.Load();
             DeathHold.Install();
             EscapeSync.Install();
-            DeathHold.PeerDead = () => _catch.RemoteKnown && _catch.RemoteCaught;
+            DeathHold.PeerDead = () => AllOthersDead();
             DeathHold.BeforeRelease = () => _arb.RestoreHostTags();
             _doors.DoorTest = _cfg.DoorTest;
             _items.ItemTest = _cfg.ItemTest;
             _items.PlaceTest = _cfg.PlaceTest;
             _items.ItemProbe = _cfg.ItemProbe;
             _probe.DropVis = _cfg.DropVis;
-            LoggerUtil.Log($"COOP initialised v0.17.2 role={_cfg.Role} name='{_cfg.PlayerName}' " +
+            LoggerUtil.Log($"COOP initialised v0.18.0 role={_cfg.Role} name='{_cfg.PlayerName}' " +
                            $"addr={_cfg.Address}:{_cfg.Port} autoplay={_cfg.AutoPlay} probe={_cfg.Probe} " +
                            $"doortest={_cfg.DoorTest} itemtest={_cfg.ItemTest} placetest={_cfg.PlaceTest} iprobe={_cfg.ItemProbe} " +
                            $"dropvis={_cfg.DropVis} " +
@@ -161,7 +177,24 @@ namespace GrannyCoop
                     try { SceneManager.LoadScene("Menu"); } catch (Exception e) { LoggerUtil.Log("COOP escape: menu load FAILED: " + e.Message); }
                 }
             };
-            _items.Avatar = _remote;
+            _items.AvatarOf = AvatarFor;
+            _items.Avatars = () => _avatars.Values;
+            EscapeSync.Mates = () =>
+            {
+                var list = new List<EscapeSync.Mate>();
+                foreach (var id in Others)
+                {
+                    _avatars.TryGetValue(id, out var av);
+                    list.Add(new EscapeSync.Mate
+                    {
+                        Name = NameOf(id),
+                        Dead = _catch.RemoteCaught(id),
+                        Known = av != null && av.HasTarget,
+                        Pos = av != null ? av.Target : Vector3.zero,
+                    });
+                }
+                return list;
+            };
             _world.IsDoorObject = _doors.IsDoorObject;
             _world.DoorsReady = () => _doors.Prepared && _hide.Bound;
             // v0.14.0: items are the house's own objects again (a pickup
@@ -173,9 +206,9 @@ namespace GrannyCoop
             _world.OnDrop = (k, r) => _drops.OnMessage(k, r);
             _well.QaTest = _cfg.WellTest;
             _world.OnWell = (k, r) => _well.OnMessage(k, r, _cfg.Role, _net.SendWorld);
-            _world.OnHide = spot => _hide.OnMessage(spot);
-            _world.OnRevive = Revive;
-            _world.OnEscape = kind => EscapeSync.OnMessage(kind, FindRoot("Player"));
+            _world.OnHide = (from, spot) => _hide.OnMessage(from, spot);
+            _world.OnRevive = (from, target) => { if (_net != null && target == _net.LocalId) Revive(); };
+            _world.OnEscape = (from, kind) => EscapeSync.OnMessage(kind, NameOf(from), FindRoot("Player"));
             EscapeSync.LocalPos = () => { var pl = FindRoot("Player"); return pl != null && pl.activeSelf ? (Vector3?)pl.transform.position : null; };
 
             if (_cfg.Role == CoopRole.Off)
@@ -195,13 +228,20 @@ namespace GrannyCoop
                 if (_scene == "Scene") _sceneClock += UnityEngine.Time.unscaledDeltaTime;
                 DeathHold.Enabled = conn && _scene == "Scene";
                 DeathHold.LocalDead = _catch.LocalCaught;
-                DeathHold.Tick(conn, _catch.RemoteKnown && _catch.RemoteCaught);
+                DeathHold.Tick(conn, AllOthersDead());
                 _catch.DayHeld = DeathHold.Held;
                 _catch.HeldFor = DeathHold.HeldFor;
-                if (_catch.Spectating && _catch.LocalCaught && conn) _label.Show(_net.RemoteName);
+                if (_catch.Spectating && _catch.LocalCaught && conn)
+                {
+                    // v0.18.0: with two living teammates, a click switches between them.
+                    int living = 0;
+                    foreach (var id in Others) if (!_catch.RemoteCaught(id)) living++;
+                    _label.ShowText("Spectating: " + NameOf(_catch.SpectateId) + (living > 1 ? "  (click: next)" : ""));
+                }
                 else _label.Hide();
+                if (_net != null) _items.LocalId = _net.LocalId;
             }
-            _remote.Tick(UnityEngine.Time.unscaledDeltaTime, _scene == "Scene");
+            foreach (var a in _avatars.Values) a.Tick(UnityEngine.Time.unscaledDeltaTime, _scene == "Scene");
             _lobby?.Tick(_scene, UnityEngine.Time.unscaledDeltaTime);
 
             NotePlayerActive();
@@ -213,9 +253,16 @@ namespace GrannyCoop
                 KeepMenuCursorFree();
                 SendLocalState();
                 SyncGranny(UnityEngine.Time.unscaledDeltaTime);
-                _catch.Tick(UnityEngine.Time.unscaledDeltaTime, FindRoot("Player"), _remote,
+                _catch.Tick(UnityEngine.Time.unscaledDeltaTime, FindRoot("Player"), _avatars,
                     _scene == "Scene", _cfg.Spectate, _net.Connected,
                     (alive, cause) => _net.SendCatch(alive, cause));
+                // v0.18.0: a dead player clicks to watch the other living teammate.
+                if (_catch.Spectating && _catch.LocalCaught)
+                {
+                    bool next = false;
+                    try { next = Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Space); } catch { }
+                    if (next) _catch.NextTarget(_avatars);
+                }
             }
 
             if (_net != null && _cfg.CatchTest) CatchTestTick(UnityEngine.Time.unscaledDeltaTime);
@@ -237,17 +284,17 @@ namespace GrannyCoop
                 }
             }
             if (_net != null && _cfg.PauseTest) PauseTestTick();
-            if (_net != null && _cfg.AvatarCam && _scene == "Scene") _remote.QaCamTick();
+            if (_net != null && _cfg.AvatarCam && _scene == "Scene") FirstOther?.QaCamTick();
             if (_net != null && _cfg.WalkSide && _lightQaDone && _cfg.Role == CoopRole.Host && _scene == "Scene") WalkSideTick(UnityEngine.Time.unscaledDeltaTime);
 
             if (_net != null && _scene == "Scene")
             {
-                _lightSrc.Tick(UnityEngine.Time.unscaledDeltaTime, _remote, _remote.LightHeld, _net.Connected && _remote.LightKnown);
+                _lightSrc.Tick(UnityEngine.Time.unscaledDeltaTime, _avatars.Values);
                 var player = FindRoot("Player");
                 _doors.Tick(UnityEngine.Time.unscaledDeltaTime, player, _cfg.Role, _net.SendDoor);
                 _world.Tick(UnityEngine.Time.unscaledDeltaTime, player, _cfg.Role, _net.Connected, _net.SendWorld);
                 _hide.Tick(UnityEngine.Time.unscaledDeltaTime, true, _net.Connected, _net.SendWorld);
-                if (_cfg.BodyView && _cfg.Role == CoopRole.Host && _catch.RemoteKnown && _catch.RemoteCaught && _deathKnown && !_bvDone && DeathHoldPeerFor() > 12f &&
+                if (_cfg.BodyView && _cfg.Role == CoopRole.Host && _catch.AnyRemoteCaught && _deathKnown && !_bvDone && DeathHoldPeerFor() > 12f &&
                     _granny.HasGranny && Vector3.Distance(_granny.Position, _deathPos) > 15f)
                 {
                     _bvDone = true;
@@ -260,7 +307,7 @@ namespace GrannyCoop
                         LoggerUtil.Log("COOP body QA: host 3 m from the body, looking at it");
                     }
                 }
-                if (_cfg.ReviveTest && _cfg.Role == CoopRole.Host && _catch.RemoteKnown && _catch.RemoteCaught && _deathKnown && DeathHoldPeerFor() > 12f && !_rtMoved &&
+                if (_cfg.ReviveTest && _cfg.Role == CoopRole.Host && _catch.AnyRemoteCaught && _deathKnown && DeathHoldPeerFor() > 12f && !_rtMoved &&
                     _granny.HasGranny && Vector3.Distance(_granny.Position, _deathPos) > 10f)
                 {
                     // QA: walk over to the body (the revive itself is the normal path).
@@ -269,9 +316,9 @@ namespace GrannyCoop
                     if (cc != null) { bool en = cc.enabled; cc.enabled = false; cc.transform.position = _deathPos + new Vector3(1f, 0.1f, 0f); cc.enabled = en; LoggerUtil.Log("COOP revive QA: host went to the body"); }
                 }
                 _drops.Tick(UnityEngine.Time.unscaledDeltaTime, _world.Ready && _net.Connected,
-                            (byte)(_cfg.Role == CoopRole.Host ? 1 : 2), _net.SendWorld);
+                            (byte)(_net.LocalId + 1), _net.SendWorld);
                 if (_world.Ready && _net.Connected)
-                    _drops.TickList(UnityEngine.Time.unscaledTime, (byte)(_cfg.Role == CoopRole.Host ? 1 : 2), _net.SendWorld);
+                    _drops.TickList(UnityEngine.Time.unscaledTime, (byte)(_net.LocalId + 1), _net.SendWorld);
                 TickReviveAndEscape(UnityEngine.Time.unscaledDeltaTime);
                 if (_camCountAt > 0f && UnityEngine.Time.unscaledTime > _camCountAt)
                 {
@@ -319,9 +366,12 @@ namespace GrannyCoop
                 }
                 // v0.17.0: under a bed the peer is drawn lying there; in the
                 // coffins and the car it stays hidden.
-                if (_hide.RemoteUnderBed(out var bedEye, out var bedLook)) { _remote.SetProne(bedEye, bedLook); _remote.RemoteHidden = false; }
-                else { _remote.ClearProne(); _remote.RemoteHidden = _hide.RemoteHiding; }
-                _arb.GuestHidden = _cfg.Role == CoopRole.Host && _hide.RemoteHiding;
+                foreach (var kv in _avatars)
+                {
+                    var av = kv.Value;
+                    if (_hide.RemoteUnderBed(kv.Key, out var bedEye, out var bedLook)) { av.SetProne(bedEye, bedLook); av.RemoteHidden = false; }
+                    else { av.ClearProne(); av.RemoteHidden = _hide.RemoteHiding(kv.Key); }
+                }
                 if (_cfg.WorldTest && _net.Connected && _world.Ready)
                 {
                     if (!_wqClip && _sceneClock > 40f) { _wqClip = true; _world.QaPlayClip("MicroDoorOpen"); }
@@ -336,19 +386,21 @@ namespace GrannyCoop
                 if (_cfg.EscapeTest && _cfg.Role == CoopRole.Host && _net.Connected)
                 {
                     var pl = FindRoot("Player"); var cc = pl != null ? BodyOf(pl) : null;
-                    if (cc != null && _sceneClock > 45f && _etStep == 0 && _remote.HasTarget && !_catch.RemoteCaught)
+                    var rq = FirstOther;
+                    bool rqDead = rq != null && _catch.RemoteCaught(rq.Id);
+                    if (cc != null && _sceneClock > 45f && _etStep == 0 && rq != null && rq.HasTarget && !rqDead)
                     {
                         _etStep = 1;
-                        bool en = cc.enabled; cc.enabled = false; cc.transform.position = _remote.Target + new Vector3(10f, 0.2f, 0f); cc.enabled = en;
+                        bool en = cc.enabled; cc.enabled = false; cc.transform.position = rq.Target + new Vector3(10f, 0.2f, 0f); cc.enabled = en;
                         LoggerUtil.Log("COOP escape QA: host 10 m from the guest, trying the door");
                         foreach (var d in UnityEngine.Object.FindObjectsByType<Il2Cpp.CheckExitDoor>(FindObjectsInactive.Include, FindObjectsSortMode.None)) { d.StartCoroutine(d.openExitdoor()); break; }
                     }
-                    if (cc != null && _sceneClock > 55f && _etStep <= 1 && (_etStep == 1 || _catch.RemoteCaught))
+                    if (cc != null && _sceneClock > 55f && _etStep <= 1 && (_etStep == 1 || rqDead))
                     {
                         _etStep = 2;
                         EscapeSync.QaUnlockDoor();
-                        if (_remote.HasTarget && !_catch.RemoteCaught) { bool en = cc.enabled; cc.enabled = false; cc.transform.position = _remote.Target + new Vector3(1f, 0.2f, 0f); cc.enabled = en; }
-                        LoggerUtil.Log("COOP escape QA: host " + (_catch.RemoteCaught ? "alone (guest dead)" : "next to the guest") + ", trying the door");
+                        if (rq != null && rq.HasTarget && !rqDead) { bool en = cc.enabled; cc.enabled = false; cc.transform.position = rq.Target + new Vector3(1f, 0.2f, 0f); cc.enabled = en; }
+                        LoggerUtil.Log("COOP escape QA: host " + (rqDead ? "alone (guest dead)" : "next to the guest") + ", trying the door");
                     }
                     if (_sceneClock > 60f && _etStep == 2)
                     {
@@ -454,23 +506,24 @@ namespace GrannyCoop
         private void TickReviveAndEscape(float dt)
         {
             bool conn = _net != null && _net.Connected;
-            bool peerDead = _catch.RemoteKnown && _catch.RemoteCaught;
+            // v0.18.0: the teammate a revive is for - the first one down.
+            byte deadId = 255;
+            foreach (var id in Others) if (_catch.RemoteCaught(id)) { deadId = id; break; }
+            bool peerDead = deadId != 255;
             EscapeSync.Connected = conn;
-            EscapeSync.PeerDead = peerDead;
             EscapeSync.LocalDead = _catch.LocalCaught;
-            EscapeSync.PeerKnown = _remote.HasTarget;
-            if (_remote.HasTarget) EscapeSync.PeerPos = _remote.Target;
-            EscapeSync.PeerName = _net != null ? _net.RemoteName : "";
             EscapeSync.Send = _net != null ? (Func<byte[], bool>)_net.SendWorld : (_ => false);
             EscapeSync.Tick(_scene);
             EscapeSync.TickProgress(_scene);
 
             // Where the teammate went down: their last pose when the catch arrived.
             _revState.Record(!_catch.LocalCaught && _scene == "Scene", FindRoot("Player"));
-            if (peerDead && !_peerWasDead)
+            if (peerDead && (!_peerWasDead || deadId != _reviveTarget))
             {
-                _deathPos = _remote.HasTarget ? _remote.Target : _deathPos;
-                _deathKnown = _remote.HasTarget || _deathKnown;
+                _reviveTarget = deadId;
+                var dav = AvatarFor(deadId);
+                _deathPos = dav.HasTarget ? dav.Target : _deathPos;
+                _deathKnown = dav.HasTarget || _deathKnown;
                 _reviveHold = 0f;
                 LoggerUtil.Log("COOP revive: teammate down at " + _deathPos);
                 _rtMoved = false; _peerDeadSince = -1f;
@@ -505,9 +558,9 @@ namespace GrannyCoop
                 {
                     _reviveSentAt = UnityEngine.Time.unscaledTime;
                     _reviveHold = 0f;
-                    for (int i = 0; i < 3; i++) _net.SendWorld(new byte[] { 12 });
+                    for (int i = 0; i < 3; i++) _net.SendWorld(new byte[] { 12, _reviveTarget });
                     _reviveDay = ReviveState.Day();   // one revive per day, for the team
-                    LoggerUtil.Log("COOP revive: reviving " + _net.RemoteName);
+                    LoggerUtil.Log("COOP revive: reviving " + NameOf(_reviveTarget));
                 }
             }
             else _reviveHold = 0f;
@@ -556,7 +609,7 @@ namespace GrannyCoop
         private float _peerDeadSince = -1f;
         private float DeathHoldPeerFor()
         {
-            if (!(_catch.RemoteKnown && _catch.RemoteCaught)) { _peerDeadSince = -1f; return 0f; }
+            if (!_catch.AnyRemoteCaught) { _peerDeadSince = -1f; return 0f; }
             if (_peerDeadSince < 0f) _peerDeadSince = UnityEngine.Time.unscaledTime;
             return UnityEngine.Time.unscaledTime - _peerDeadSince;
         }
@@ -566,14 +619,15 @@ namespace GrannyCoop
         private void LateViewModel()
         {
             bool spect = _catch.Spectating && _catch.LocalCaught;
-            string want = spect ? _remote.HeldName : null;
+            var watched = Spectated;
+            string want = spect && watched != null ? watched.HeldName : null;
             if (want != _vmItem)
             {
                 if (_vmItem != null) _items.ViewModel(_vmItem, false);
                 if (want != null) _items.ViewModel(want, true);
                 _vmItem = want;
             }
-            if (spect) { _lightSrc.ViewModel(_remote.LightHeld); _vmOn = true; }
+            if (spect) { _lightSrc.ViewModel(watched != null ? watched.LightHeld : LightSourceSync.None); _vmOn = true; }
             else if (_vmOn) { _vmOn = false; }   // the controllers restore our own next Update
 
             // Remember the alive field of view for a revive.
@@ -615,14 +669,14 @@ namespace GrannyCoop
                 if (_markerVisible && _scene == "Scene")
                 {
                     float x = _markerScreen.x, y = H - _markerScreen.y;
-                    GUI.Label(new Rect(x - 150, y - 30, 300, 30), "+ " + (_net != null ? _net.RemoteName : "teammate"), _guiSmall);
+                    GUI.Label(new Rect(x - 150, y - 30, 300, 30), "+ " + NameOf(_reviveTarget), _guiSmall);
                 }
                 if (_nearBody && _scene == "Scene")
                 {
                     string t = _reviveHold > 0f
-                        ? "Reviving " + (_net != null ? _net.RemoteName : "") + "... " + Mathf.Min(100, Mathf.RoundToInt(_reviveHold / 3f * 100f)) + "%"
+                        ? "Reviving " + NameOf(_reviveTarget) + "... " + Mathf.Min(100, Mathf.RoundToInt(_reviveHold / 3f * 100f)) + "%"
                         : _reviveUsed ? "Revive already used today"
-                        : "Hold F to revive " + (_net != null ? _net.RemoteName : "teammate");
+                        : "Hold F to revive " + NameOf(_reviveTarget);
                     GUI.Label(new Rect(0, H * 0.62f, W, H * 0.06f), t, _guiBig);
                 }
             }
@@ -638,6 +692,8 @@ namespace GrannyCoop
             _cfg.Role = net.Role;
             _net.AppMessage += OnAppMessage;
             _net.ConnectionChanged += OnConnectionChanged;
+            _net.PeerJoined += OnPeerJoined;
+            _net.PeerLeft += OnPeerLeft;
             LoggerUtil.Log("COOP session started as " + net.Role + " on " + net.LinkName);
         }
 
@@ -647,10 +703,11 @@ namespace GrannyCoop
             var net = _net;
             bool was = net.Connected;
             _net = null;
-            try { net.AppMessage -= OnAppMessage; net.ConnectionChanged -= OnConnectionChanged; } catch { }
+            try { net.AppMessage -= OnAppMessage; net.ConnectionChanged -= OnConnectionChanged; net.PeerJoined -= OnPeerJoined; net.PeerLeft -= OnPeerLeft; } catch { }
             try { net.Dispose(); } catch { }
             _cfg.Role = CoopRole.Off;
-            _remote.ClearTarget();
+            DestroyAvatars();
+            _avatars.Clear();
             _granny.ClearTarget();
             _pendingScene = null;
             LoggerUtil.Log("COOP session ended" + (was ? " (was connected)" : ""));
@@ -670,11 +727,20 @@ namespace GrannyCoop
             // where it is what the AI's next FixedUpdate reads (v0.9.0).
             if (_net != null && _cfg.Role == CoopRole.Host && _scene == "Scene" && _granny.HasGranny)
             {
-                bool remoteDead = _remote.RemoteDead;
-                if (remoteDead && !_arbRemoteDead) _arb.OnGuestCaught();
-                _arbRemoteDead = remoteDead;
-                _arb.Tick(UnityEngine.Time.deltaTime, _granny.Native, FindRoot("Player"), _remote,
-                          _net.Connected && !remoteDead, _catch.LocalCaught);
+                var guests = new List<GrannyArbiter.Guest>();
+                foreach (var kv in _avatars)
+                {
+                    bool dead = kv.Value.RemoteDead;
+                    if (dead && _arbDead.Add(kv.Key)) _arb.OnGuestCaught(kv.Key);
+                    else if (!dead) _arbDead.Remove(kv.Key);
+                    if (!Others.Contains(kv.Key)) continue;
+                    guests.Add(new GrannyArbiter.Guest
+                    {
+                        Id = kv.Key, Avatar = kv.Value, Alive = _net.Connected && !dead,
+                        Hidden = _hide.RemoteHiding(kv.Key),
+                    });
+                }
+                _arb.Tick(UnityEngine.Time.deltaTime, _granny.Native, FindRoot("Player"), guests, _catch.LocalCaught);
 
                 // The host was caught and waits for the guest: after the grab,
                 // send Granny back into the house (v0.10.0).
@@ -704,7 +770,7 @@ namespace GrannyCoop
             _testMoveClock = 0f;
             _testMoveLogged = false;
             _sawPlayerActive = false;
-            _remote.Destroy();
+            DestroyAvatars();
             _granny.Reset();
             _arb.Reset();
             _lightSrc.Reset();
@@ -713,14 +779,13 @@ namespace GrannyCoop
             _hide.Reset();
             _drops.Reset();
             _well.Reset();
-            _remote.RemoteHidden = false;
-            _remote.ClearProne();
+            foreach (var a in _avatars.Values) { a.RemoteHidden = false; a.ClearProne(); }
             DeathHold.Reset();
             _arb.RestoreHostTags();
             _label.Hide();
             _grannyFreed = false;
             _sceneClock = 0f;
-            _arbRemoteDead = false;
+            _arbDead.Clear();
             _lureAccum = 0f;
             _doors.Reset();
             _items.Reset();
@@ -751,7 +816,7 @@ namespace GrannyCoop
 
         public override void OnApplicationQuit()
         {
-            _remote.Destroy();
+            DestroyAvatars();
             _net?.Dispose();
         }
 
@@ -886,14 +951,19 @@ namespace GrannyCoop
             switch (r.Type)
             {
                 case MsgType.State:
-                    r.Byte(); // sender id, one peer per session in v1
+                {
+                    r.Byte(); // the sender's id again (the header's From is the one used)
                     var flags = r.Byte();
                     float x = r.Float(), y = r.Float(), z = r.Float(), yaw = r.Float(), pitch = r.Float();
                     float camOff = r.Float();
-                    _remote.SetTarget(flags, x, y, z, yaw, pitch);
-                    _remote.TargetCamOff = camOff;
+                    if (_net != null && r.From == _net.LocalId) break;
+                    if (_net != null && !_net.Others.Contains(r.From)) break;   // not (or no longer) in the session
+                    var av = AvatarFor(r.From);
+                    av.SetTarget(flags, x, y, z, yaw, pitch);
+                    av.TargetCamOff = camOff;
                     _stateRecv++;
                     break;
+                }
 
                 case MsgType.Scene:
                 {
@@ -978,10 +1048,31 @@ namespace GrannyCoop
 
             if (!connected)
             {
-                _remote.ClearTarget();
+                foreach (var a in _avatars.Values) a.ClearTarget();
                 _granny.ClearTarget();
                 _pendingScene = null;
             }
+        }
+
+        /// <summary>v0.18.0: a player came into the session (for a guest, also the
+        /// host). The host tells a late guest where it is and whether it is dead.</summary>
+        private void OnPeerJoined(byte id)
+        {
+            LoggerUtil.Log("COOP player " + id + " '" + NameOf(id) + "' joined (" + (_net != null ? _net.PlayerCount : 0) + " players)");
+            if (_net == null) return;
+            if (_cfg.Role == CoopRole.Host && !string.IsNullOrEmpty(_scene)) _net.SendScene(_scene);
+            _catch.Resend((alive, cause) => _net.SendCatch(alive, cause));
+        }
+
+        /// <summary>v0.18.0: a player left: its figure, catch state and hiding
+        /// spot go with it.</summary>
+        private void OnPeerLeft(byte id)
+        {
+            LoggerUtil.Log("COOP player " + id + " left");
+            if (_avatars.TryGetValue(id, out var a)) { a.Destroy(); _avatars.Remove(id); }
+            _catch.Forget(id);
+            _hide.Forget(id);
+            _arbDead.Remove(id);
         }
 
         // A guest follows the host's scene. Called every frame so the load
@@ -1058,7 +1149,9 @@ namespace GrannyCoop
                 local = $"{p.x:F1},{p.y:F1},{p.z:F1}";
             }
 
-            var rt = _remote.HasTarget ? $"{_remote.Target.x:F1},{_remote.Target.y:F1},{_remote.Target.z:F1}" : "-";
+            var rt = _avatars.Count == 0 ? "-" : string.Join(" ", _avatars.Select(kv => kv.Key + "@" +
+                         (kv.Value.HasTarget ? $"{kv.Value.Target.x:F1},{kv.Value.Target.y:F1},{kv.Value.Target.z:F1}" : "-")));
+            bool avVis = _avatars.Values.Any(a => a.IsVisible);
             var gp = _granny.HasGranny ? $"{_granny.Position.x:F1},{_granny.Position.y:F1},{_granny.Position.z:F1}" : "-";
             var gt = _granny.HasTarget ? $"{_granny.Target.x:F1},{_granny.Target.y:F1},{_granny.Target.z:F1}" : "-";
 
@@ -1066,7 +1159,7 @@ namespace GrannyCoop
                 LoggerUtil.Log($"COOP status idle scene='{_scene}' local={local}");
             else
                 LoggerUtil.Log($"COOP status role={_net.Role} connected={_net.Connected} peer='{_net.RemoteName}' " +
-                               $"scene='{_scene}' local={local} remote={rt} avVisible={_remote.IsVisible} " +
+                               $"scene='{_scene}' me={_net.LocalId} players={_net.PlayerCount} relayed={_net.Relayed} local={local} remote={rt} avVisible={avVis} " +
                                $"granny={gp} gRemote={gt} " +
                                $"sent={_stateSent} recv={_stateRecv} gSent={_grannySent} gRecv={_grannyRecv} " +
                                _doors.Status() + " " + _items.Status() + " " + _catch.StatusText +

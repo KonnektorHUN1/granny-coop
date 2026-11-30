@@ -13,7 +13,19 @@ namespace GrannyCoop
     /// </summary>
     internal sealed class RemoteAvatar
     {
-        private const string Name = "GrannyCoop_RemotePlayer";
+        private readonly string Name;
+
+        /// <summary>v0.18.0: one avatar per other player.</summary>
+        public byte Id { get; }
+        public RemoteAvatar(byte id)
+        {
+            Id = id;
+            Name = "GrannyCoop_RemotePlayer" + id;
+        }
+
+        /// <summary>v0.18.0: which light this end last dressed the avatar with
+        /// (LightSourceSync), 255 = not yet.</summary>
+        public byte LightShown = 255;
 
         // Standing height and the crouch height the capsule used to have on
         // screen before v0.7.0 (it sat half a metre into the floor, so what was
@@ -91,14 +103,14 @@ namespace GrannyCoop
                 if (!float.IsNegativeInfinity(best)) _proneFloor = best;
             }
             catch { }
-            LoggerUtil.Log("COOP avatar: peer under a bed, eye " + eye + " floor " + _proneFloor.ToString("F2") + " looking " + look);
+            LoggerUtil.Log("COOP avatar" + Id + ": peer under a bed, eye " + eye + " floor " + _proneFloor.ToString("F2") + " looking " + look);
         }
 
         public void ClearProne()
         {
             if (!_prone) return;
             _prone = false;
-            LoggerUtil.Log("COOP avatar: peer out from under the bed");
+            LoggerUtil.Log("COOP avatar" + Id + ": peer out from under the bed");
         }
 
         /// <summary>True while the peer reports itself dead. The body is with
@@ -113,8 +125,8 @@ namespace GrannyCoop
                 _remoteDead = value;
                 if (value) { _deadAt = Target - Vector3.up * FeetDrop; _deadYaw = TargetYaw; }
                 LoggerUtil.Log(value
-                    ? "COOP avatar: the peer is dead, lying at " + _deadAt
-                    : "COOP avatar: up again, the peer is alive");
+                    ? "COOP avatar" + Id + ": the peer is dead, lying at " + _deadAt
+                    : "COOP avatar" + Id + ": up again, the peer is alive");
             }
         }
 
@@ -280,7 +292,7 @@ namespace GrannyCoop
             }
             catch (System.Exception e)
             {
-                LoggerUtil.Log("COOP avatar: human model FAILED, using a capsule: " + e.GetType().Name + ": " + e.Message);
+                LoggerUtil.Log("COOP avatar" + Id + ": human model FAILED, using a capsule: " + e.GetType().Name + ": " + e.Message);
                 _rig = null;
                 var body = GameObject.CreatePrimitive(PrimitiveType.Capsule);
                 body.name = "body";
@@ -304,7 +316,7 @@ namespace GrannyCoop
             ApplyHeight();
             if (_wantLightSrc != null) BuildLeftHand();
 
-            LoggerUtil.Log($"COOP avatar created at feet {Target}, height {_height:0.00}, " +
+            LoggerUtil.Log($"COOP avatar{Id} created at feet {Target}, height {_height:0.00}, " +
                            (_rig != null ? $"human model ({_rig.PartCount} parts, shader {_rig.ShaderName})" : "capsule fallback"));
         }
 
@@ -347,13 +359,13 @@ namespace GrannyCoop
                 int on = 0;
                 foreach (var r in rs) if (r != null && r.enabled && r.gameObject.activeInHierarchy) on++;
                 var b = rs.Length > 0 ? rs[0].bounds : new Bounds();
-                LoggerUtil.Log($"COOP avatar: peer holds {itemName ?? "?"} renderers={on}/{rs.Length} " +
+                LoggerUtil.Log($"COOP avatar{Id}: peer holds {itemName ?? "?"} renderers={on}/{rs.Length} " +
                                $"active={_held.activeInHierarchy} scale={worldScale} at={_held.transform.position} " +
                                $"size={b.size} srcActive={source.activeInHierarchy}");
             }
             catch (System.Exception e)
             {
-                LoggerUtil.Log("COOP avatar held item FAILED: " + e.GetType().Name + ": " + e.Message);
+                LoggerUtil.Log("COOP avatar" + Id + " held item FAILED: " + e.GetType().Name + ": " + e.Message);
                 _held = null;
             }
         }
@@ -427,7 +439,7 @@ namespace GrannyCoop
                     {
                         var spotRel = Quaternion.Inverse(_light.transform.rotation) * spot.transform.rotation;
                         _light.transform.localRotation = Quaternion.Inverse(spotRel);
-                        LoggerUtil.Log("COOP avatar: flashlight aligned to its beam, spotRel=" + spotRel.eulerAngles +
+                        LoggerUtil.Log("COOP avatar" + Id + ": flashlight aligned to its beam, spotRel=" + spotRel.eulerAngles +
                                        " beam=" + spot.transform.forward + " hand=" + _lhand.forward);
                     }
                 }
@@ -435,13 +447,13 @@ namespace GrannyCoop
                 var rs = _light.GetComponentsInChildren<Renderer>(true);
                 var b = rs.Length > 0 ? rs[0].bounds : new Bounds();
                 for (int i = 1; i < rs.Length; i++) b.Encapsulate(rs[i].bounds);
-                LoggerUtil.Log("COOP avatar: left hand holds '" + source.name + "' lights=" + lights +
+                LoggerUtil.Log("COOP avatar" + Id + ": left hand holds '" + source.name + "' lights=" + lights +
                                " scale=" + scale + " visible=" + (_root != null && _root.activeSelf) +
                                " renderers=" + rs.Length + " size=" + b.size + " rel=" + rel.eulerAngles);
             }
             catch (System.Exception e)
             {
-                LoggerUtil.Log("COOP avatar: left hand FAILED: " + e.GetType().Name + ": " + e.Message);
+                LoggerUtil.Log("COOP avatar" + Id + ": left hand FAILED: " + e.GetType().Name + ": " + e.Message);
                 _light = null;
             }
         }
@@ -450,7 +462,7 @@ namespace GrannyCoop
         {
             if (_held != null)
             {
-                LoggerUtil.Log($"COOP avatar: peer no longer holds {_heldName ?? "?"}");
+                LoggerUtil.Log($"COOP avatar{Id}: peer no longer holds {_heldName ?? "?"}");
                 Object.Destroy(_held);
             }
             _held = null;
@@ -521,7 +533,7 @@ namespace GrannyCoop
                 lamp.range = 8f;
                 lamp.intensity = 2.5f;
                 _qaDir = _root.transform.forward; _qaDir.y = 0f; _qaDir.Normalize();
-                LoggerUtil.Log("COOP avatar QA cam: on, looking back along " + (-_qaDir));
+                LoggerUtil.Log("COOP avatar" + Id + " QA cam: on, looking back along " + (-_qaDir));
             }
             var pos = centre + _qaDir * 5f + Vector3.up * 0.7f;
             _qaCam.transform.position = pos;
@@ -543,6 +555,7 @@ namespace GrannyCoop
             _handsShown = true;
             HasTarget = false;
             _height = StandHeight;
+            LightShown = 255;
         }
     }
 }

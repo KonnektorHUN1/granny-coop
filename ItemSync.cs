@@ -43,7 +43,7 @@ namespace GrannyCoop
         /// mirroring it into the receiving end's own hand.</summary>
         public const byte OwnerNone = 0;
         public const byte OwnerHost = 1;
-        public const byte OwnerGuest = 2;
+        public const byte OwnerGuest = 2;   // v0.18.0: owner = player id + 1 (2 and 3 are the guests)
 
         private sealed class Entry
         {
@@ -86,7 +86,22 @@ namespace GrannyCoop
 
         /// <summary>The remote player's avatar, so an item a peer picked up is
         /// shown in the peer's hands instead of in ours (v0.7.0).</summary>
-        public RemoteAvatar Avatar { get; set; }
+        public Func<byte, RemoteAvatar> AvatarOf { get; set; }
+        public Func<IEnumerable<RemoteAvatar>> Avatars { get; set; }
+        /// <summary>v0.18.0: this end's player id (host 0, guests 1-2).</summary>
+        public byte LocalId { get; set; }
+
+        private RemoteAvatar AvatarOfOwner(byte owner)
+        {
+            if (owner == OwnerNone || AvatarOf == null) return null;
+            try { return AvatarOf((byte)(owner - 1)); } catch { return null; }
+        }
+
+        private void ClearOnAvatars(string name, RemoteAvatar except)
+        {
+            if (Avatars == null) return;
+            foreach (var a in Avatars()) if (a != null && a != except) a.ClearHeldItemNamed(name);
+        }
 
         private readonly List<Entry> _items = new List<Entry>();
         /// <summary>Every scene Transform by name, rebuilt on demand. Item
@@ -156,7 +171,7 @@ namespace GrannyCoop
         public void Reset()
         {
             _probe.Detach();
-            if (Avatar != null) Avatar.ClearHeldItem();
+            if (Avatars != null) foreach (var a in Avatars()) a?.ClearHeldItem();
             foreach (var e in _items)
             {
                 try { if (e.Spawned != null) UnityEngine.Object.Destroy(e.Spawned); }
@@ -422,17 +437,15 @@ namespace GrannyCoop
         }
 
         /// <summary>Which side a role is, as the wire owner byte spells it.</summary>
-        private static byte SideOf(CoopRole role)
+        private byte SideOf(CoopRole role)
         {
-            if (role == CoopRole.Host) return OwnerHost;
-            if (role == CoopRole.Join) return OwnerGuest;
-            return OwnerNone;
+            return role == CoopRole.Off ? OwnerNone : (byte)(LocalId + 1);
         }
 
         private static string OwnerName(byte owner)
         {
             if (owner == OwnerHost) return "host";
-            if (owner == OwnerGuest) return "guest";
+            if (owner > OwnerHost) return "player" + (owner - 1);
             return "-";
         }
 
@@ -461,18 +474,18 @@ namespace GrannyCoop
 
         /// <summary>v0.17.1: true while the item is in the peer's hand. This
         /// end keeps its own have-flag false for such items (see Apply).</summary>
-        private static bool PeerHolds(Entry e, CoopRole role)
+        private bool PeerHolds(Entry e, CoopRole role)
         {
             return e.Owner != OwnerNone && e.Owner != SideOf(role);
         }
 
-        private void Apply(Entry e, bool value, byte owner, CoopRole role)
+        private void Apply(Entry e, bool value, byte owner, CoopRole role, byte from)
         {
             bool before = Read(e);
             // v0.17.1: an old owner-0 "have" is attributed to the sender, never
             // mirrored into our own hand (that made one pickup fill two hands).
             if (value && owner == OwnerNone)
-                owner = role == CoopRole.Host ? OwnerGuest : OwnerHost;
+                owner = (byte)(from + 1);
             bool peerOwned = value && owner != SideOf(role);
 
             // v0.17.1: a "none" for an item that is in OUR hand is stale (the
@@ -508,8 +521,8 @@ namespace GrannyCoop
             if (mine)
             {
                 // Covers both "we own it now" and "nobody owns it any more":
-                // either way the peer's avatar must let go of this item.
-                if (Avatar != null) Avatar.ClearHeldItemNamed(e.Name);
+                // either way no other player's avatar holds this item.
+                ClearOnAvatars(e.Name, null);
                 ApplyVisual(e, value);
             }
             else
@@ -523,7 +536,9 @@ namespace GrannyCoop
                 {
                     try { var pf = e.Tr != null ? e.Tr.GetValue(_inv) as Transform : null; if (pf != null && src == null) src = pf.gameObject; } catch { }
                 }
-                if (Avatar != null) Avatar.SetHeldItem(src, e.Name);
+                var holder = AvatarOfOwner(owner);
+                ClearOnAvatars(e.Name, holder);
+                if (holder != null) holder.SetHeldItem(src, e.Name);
                 try { if (WorldManaged && world != null) world.gameObject.SetActive(false); }
                 catch (Exception ex) { LoggerUtil.Log("COOP items: world FAILED on " + e.Name + ": " + ex.GetType().Name + ": " + ex.Message); }
             }
@@ -1187,7 +1202,7 @@ namespace GrannyCoop
                     bool v = e.Have != null && e.Have.CanRead ? Read(e) : e.Last;
                     // v0.17.1: the guest's item is not in our flags any more;
                     // it is still held, by the guest.
-                    if (!v && e.Owner == OwnerGuest) v = true;
+                    if (!v && e.Owner > OwnerHost) v = true;
                     w.Write(e.Hash);
                     w.Write((byte)(v ? 1 : 0));
                     w.Write(v ? e.Owner : OwnerNone);
@@ -1223,7 +1238,7 @@ namespace GrannyCoop
                     byte owner = r.Byte();
                     var e = Find(hash);
                     if (e == null) break;
-                    Apply(e, value, owner, role);
+                    Apply(e, value, owner, role, r.From);
                     break;
                 }
 
@@ -1243,11 +1258,11 @@ namespace GrannyCoop
                         // matches (the item was in our hand before we joined),
                         // and that is what decides whether we show it on the
                         // peer's avatar, so compare it too.
-                        byte want = value ? (owner == OwnerNone ? (role == CoopRole.Host ? OwnerGuest : OwnerHost) : owner) : OwnerNone;
+                        byte want = value ? (owner == OwnerNone ? (byte)(r.From + 1) : owner) : OwnerNone;
                         bool wantLocal = value && want == SideOf(role);
                         if (Read(e) != wantLocal || e.Owner != want)
                         {
-                            Apply(e, value, owner, role);
+                            Apply(e, value, owner, role, r.From);
                             applied++;
                         }
                         else e.Last = wantLocal;

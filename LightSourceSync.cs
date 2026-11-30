@@ -87,7 +87,7 @@ namespace GrannyCoop
 
         /// <summary>Per frame in the gameplay scene: read the local flag and dress
         /// the peer's avatar.</summary>
-        public void Tick(float dt, RemoteAvatar avatar, byte remote, bool remoteKnown)
+        public void Tick(float dt, System.Collections.Generic.IEnumerable<RemoteAvatar> avatars)
         {
             Bind(dt);
             try
@@ -97,11 +97,13 @@ namespace GrannyCoop
             }
             catch { Local = None; }
 
-            if (avatar == null) return;
-            if (!remoteKnown) remote = None;
-            if (remote != _remoteShown)
+            if (avatars == null) return;
+            foreach (var avatar in avatars)
             {
-                _remoteShown = remote;
+                if (avatar == null) continue;
+                byte remote = avatar.LightKnown ? avatar.LightHeld : None;
+                if (remote == avatar.LightShown) continue;
+                avatar.LightShown = remote;
                 GameObject src = null;
                 try
                 {
@@ -110,7 +112,7 @@ namespace GrannyCoop
                 }
                 catch { }
                 avatar.SetLeftHand(src, remote == Flashlight);
-                LoggerUtil.Log("COOP light: peer holds " + Name(remote));
+                LoggerUtil.Log("COOP light: player " + avatar.Id + " holds " + Name(remote));
 
                 // Their pickup is gone from their world; take it out of ours.
                 // v0.12.2: each player takes their own light source (owner

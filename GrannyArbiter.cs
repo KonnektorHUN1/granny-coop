@@ -35,15 +35,13 @@ namespace GrannyCoop
         private Transform _origPlayerPos;
         private Transform _proxyEye;
         private GameObject _proxy;
-        private bool _focusGuest;
         private float _holdUntil;
         private float _logAccum;
         private float _diagAccum;
         private float _deadDiag;
         private bool _bound;
 
-        public bool FocusGuest => _focusGuest;
-        public bool GuestHidden;   // v0.13.0: in a bed / coffin / car, set by the mod
+        public bool FocusGuest => _focus != HostFocus;
         public bool HostDead { get; private set; }
 
         /// <summary>v0.10.0, host: the host was caught and the day end is held.
@@ -110,7 +108,6 @@ namespace GrannyCoop
         private const float SightGrace = 0.75f;
         private const float LoseSec = 5f;
         private const float NoticeDist = 3f;  // a host this close is noticed even unseen
-        private float _guestLastSeen = -999f;
         public int GuestLost { get; private set; }
 
         public void Reset()
@@ -122,6 +119,8 @@ namespace GrannyCoop
             _eye = null; _eyeT = null;
             _origPlayer = null;
             _bound = false;
+            _lastSeen.Clear();
+            _lastFeet.Clear();
         }
 
         private bool Bind(EnemyAIGranny ai)
@@ -194,27 +193,69 @@ namespace GrannyCoop
             catch { return false; }
         }
 
+        /// <summary>v0.18.0: one guest as the arbiter needs it.</summary>
+        public struct Guest
+        {
+            public byte Id;
+            public RemoteAvatar Avatar;
+            public bool Alive;
+            public bool Hidden;
+        }
+
+        private const byte HostFocus = 255;
+        private byte _focus = HostFocus;    // whom she goes for: HostFocus or a guest id
+        private readonly System.Collections.Generic.Dictionary<byte, float> _lastSeen =
+            new System.Collections.Generic.Dictionary<byte, float>();
+        private readonly System.Collections.Generic.Dictionary<byte, Vector3> _lastFeet =
+            new System.Collections.Generic.Dictionary<byte, Vector3>();
+        public byte FocusId => _focus;
+
+        private float LastSeen(byte id) => _lastSeen.TryGetValue(id, out var t) ? t : -999f;
+
         /// <summary>Once per frame on the host, before the AI's FixedUpdate.</summary>
-        public void Tick(float dt, EnemyAIGranny ai, GameObject hostPlayer, RemoteAvatar guest, bool guestAlive,
-                         bool hostDead = false)
+        public void Tick(float dt, EnemyAIGranny ai, GameObject hostPlayer,
+                         System.Collections.Generic.List<Guest> guests, bool hostDead = false)
         {
             if (ai == null) return;
             if (!Bind(ai)) return;
             if (_killUntil > 0f) { TickKill(); if (Killing) return; }
 
-            bool guestOk = guest != null && guest.HasTarget && guestAlive && hostPlayer != null;
-            Vector3 guestFeet = guestOk ? guest.Target : Vector3.zero;
-
-            GuestSeen = guestOk && !GuestHidden && InSight(guestFeet);
             float now = Time.time;
-            if (GuestSeen) _guestLastSeen = now;
+            var gp = ai.transform.position;
 
-            // v0.17.1: the proxy is where she BELIEVES the guest is: live while
-            // seen, frozen at the last sighting once the guest is out of view.
-            if (_proxy != null && guestOk && (GuestSeen || now - _guestLastSeen < SightGrace || !_focusGuest))
+            // Who can she see? A guest counts while it is alive, has a pose and
+            // is not in a hiding spot; the test is EnemyEye's own (see InSight).
+            bool anySeen = false;
+            Guest focused = default; bool focusOk = false;
+            Guest nearestSeen = default; float nearestD = float.MaxValue; bool haveSeen = false;
+            if (guests != null && hostPlayer != null)
             {
-                _proxy.transform.position = guestFeet;
-                _proxy.transform.rotation = Quaternion.Euler(0f, guest.TargetYaw, 0f);
+                foreach (var g in guests)
+                {
+                    bool ok = g.Avatar != null && g.Avatar.HasTarget && g.Alive;
+                    if (!ok) continue;
+                    var feet = g.Avatar.Target;
+                    _lastFeet[g.Id] = feet;
+                    bool seen = !g.Hidden && InSight(feet);
+                    if (seen)
+                    {
+                        _lastSeen[g.Id] = now;
+                        anySeen = true;
+                        float d = (feet - gp).sqrMagnitude;
+                        if (d < nearestD) { nearestD = d; nearestSeen = g; haveSeen = true; }
+                    }
+                    if (g.Id == _focus) { focused = g; focusOk = true; }
+                }
+            }
+            GuestSeen = anySeen;
+            bool focusSeen = focusOk && now - LastSeen(_focus) < 0.01f;
+
+            // The proxy is where she BELIEVES the guest she chases is (v0.17.1):
+            // live while seen (plus a short grace), frozen at the last sighting.
+            if (_proxy != null && focusOk && (focusSeen || now - LastSeen(_focus) < SightGrace))
+            {
+                _proxy.transform.position = focused.Avatar.Target;
+                _proxy.transform.rotation = Quaternion.Euler(0f, focused.Avatar.TargetYaw, 0f);
             }
 
             // QA: while the host is dead, say whether she is going anywhere.
@@ -241,26 +282,30 @@ namespace GrannyCoop
                 }
             }
 
-            // QA: when the guest is near her, say what the sight test saw.
+            // QA: when a guest is near her, say what the sight test saw.
             _diagAccum += dt;
-            if (guestOk && _diagAccum >= 2f && _eyeT != null)
+            if (guests != null && _diagAccum >= 2f && _eyeT != null)
             {
                 _diagAccum = 0f;
-                float d = Vector3.Distance(guestFeet, ai.transform.position);
-                if (d < 12f)
+                foreach (var g in guests)
                 {
+                    if (g.Avatar == null || !g.Avatar.HasTarget || !g.Alive) continue;
+                    var feet = g.Avatar.Target;
+                    float d = Vector3.Distance(feet, gp);
+                    if (d >= 12f) continue;
                     try
                     {
-                        var head = guestFeet + Vector3.up * 1.6f;
+                        var head = feet + Vector3.up * 1.6f;
                         var dir = head - _eyeT.position;
                         RaycastHit hit;
                         bool blocked = Physics.Linecast(_eyeT.position, head, out hit, _layerMask);
                         string what = blocked && hit.collider != null ? hit.collider.name : "no";
-                        LoggerUtil.Log("COOP arbiter diag: guestDist=" + d.ToString("F1") + " seen=" + GuestSeen +
+                        LoggerUtil.Log("COOP arbiter diag: guest" + g.Id + " dist=" + d.ToString("F1") +
+                                       " seen=" + (now - LastSeen(g.Id) < 0.01f) +
                                        " eyeDist=" + dir.magnitude.ToString("F1") + "/" + _seeRange +
                                        " angle=" + Vector3.Angle(dir, _eyeT.forward).ToString("F0") + "/" + _seeAngle +
                                        " blocked=" + what + " hostSeen=" + HostSeen +
-                                       " seePlayer=" + ai.seePlayer + " focus=" + (_focusGuest ? "guest" : "host"));
+                                       " seePlayer=" + ai.seePlayer + " focus=" + FocusName(_focus));
                     }
                     catch (Exception e) { LoggerUtil.Log("COOP arbiter diag FAILED: " + e.Message); }
                 }
@@ -274,34 +319,40 @@ namespace GrannyCoop
             try { busy = (!hostDead && ai.playerGetCaught) || ai.hitByArrow || ai.hitByGun || ai.hitByCar || ai.freeze || ai.hitByPepperStart; }
             catch { busy = true; }
 
-            bool want = _focusGuest;
+            byte want = _focus;
             bool lost = false;
-            float unseen = now - _guestLastSeen;
-            if (!guestOk || busy)
-                want = false;
-            else if (GuestSeen && HostSeen)
+            float unseen = _focus == HostFocus ? 0f : now - LastSeen(_focus);
+            float hostD = hostPlayer != null ? (hostPlayer.transform.position - gp).sqrMagnitude : float.MaxValue;
+            if (busy)
+                want = HostFocus;
+            else if (_focus != HostFocus && !focusOk)
+                want = HostFocus;   // the guest she chased died, hid for good or left
+            else if (haveSeen || HostSeen)
             {
-                if (now >= _holdUntil)
+                // Somebody is in sight: the nearest one she can see.
+                byte nearest = haveSeen && (!HostSeen || nearestD < hostD) ? nearestSeen.Id : HostFocus;
+                bool currentInSight = _focus == HostFocus ? HostSeen : focusSeen;
+                if (currentInSight)
                 {
-                    var gp = ai.transform.position;
-                    want = (guestFeet - gp).sqrMagnitude < (hostPlayer.transform.position - gp).sqrMagnitude;
+                    if (now >= _holdUntil) want = nearest;
                 }
+                else if (_focus == HostFocus)
+                    want = haveSeen ? nearestSeen.Id : HostFocus;   // the host is out of sight, a guest is not
+                else if (now >= _holdUntil || unseen > 1f)
+                    want = nearest;   // her guest is out of sight, someone else is not
             }
-            else if (GuestSeen) want = true;
-            // The guest is out of sight and she can see the host: go for the
-            // host (the 4 s hold only guards against a flickering sight line).
-            else if (HostSeen && (now >= _holdUntil || unseen > 1f)) want = false;
-            else if (_focusGuest && unseen >= LoseSec) { want = false; lost = true; }
-            else if (hostDead && !GuestSeen && now >= _holdUntil) want = false;
+            else if (_focus != HostFocus && unseen >= LoseSec) { want = HostFocus; lost = true; }
+            else if (hostDead && now >= _holdUntil) want = HostFocus;
 
-            if (want != _focusGuest)
+            if (want != _focus)
             {
-                _focusGuest = want;
+                _focus = want;
                 _holdUntil = now + Hold;
                 Switches++;
-                LoggerUtil.Log($"COOP arbiter: focus -> {(want ? "guest" : "host")}{(lost ? " (lost the guest)" : "")} " +
-                               $"(guestSeen={GuestSeen} hostSeen={HostSeen} granny={ai.transform.position} " +
-                               $"guest={guestFeet})");
+                if (want != HostFocus && _proxy != null && _lastFeet.TryGetValue(want, out var at))
+                    _proxy.transform.position = at;
+                LoggerUtil.Log("COOP arbiter: focus -> " + FocusName(want) + (lost ? " (lost the guest)" : "") +
+                               " (guestSeen=" + GuestSeen + " hostSeen=" + HostSeen + " granny=" + gp + ")");
                 if (lost) LoseGuest(ai);
             }
 
@@ -309,12 +360,12 @@ namespace GrannyCoop
             {
                 // The host is dead and waiting (v0.10.0): its body must not be
                 // seen or measured, so the eye's verdict on it is replaced by
-                // the guest's and the attack distance is taken to the guest.
+                // the guests' and the attack distance is taken to the proxy.
                 if (hostDead)
                 {
                     ai.seePlayer = GuestSeen;
                     // Still walking to the host's body: pick a waypoint instead.
-                    if (!_focusGuest && ai.target == _origPlayer && !ai.playerGetCaught)
+                    if (_focus == HostFocus && ai.target == _origPlayer && !ai.playerGetCaught)
                     {
                         _renavAccum += dt;
                         if (_renavAccum >= 1f)
@@ -330,12 +381,12 @@ namespace GrannyCoop
                 else if (_origPlayerPos != null && ai.playerPos != _origPlayerPos)
                     ai.playerPos = _origPlayerPos;
 
-                if (_focusGuest)
+                if (_focus != HostFocus)
                 {
                     if (ai.player != _proxy.transform) ai.player = _proxy.transform;
                     // The trigger only fires for real "Player" bodies; report
                     // the guest the way it would.
-                    if (GuestSeen) ai.seePlayer = true;
+                    if (now - LastSeen(_focus) < 0.01f) ai.seePlayer = true;
                 }
                 else if (ai.player != _origPlayer && _origPlayer != null)
                 {
@@ -351,6 +402,8 @@ namespace GrannyCoop
                 if (_logAccum > 5f) { _logAccum = 0f; LoggerUtil.Log("COOP arbiter write FAILED: " + e.GetType().Name + ": " + e.Message); }
             }
         }
+
+        private static string FocusName(byte f) => f == HostFocus ? "host" : "guest" + f;
 
         /// <summary>v0.17.1: the host's body as the game's trigger would see it:
         /// the controller's head/centre in sight, or standing right next to her.</summary>
@@ -416,11 +469,13 @@ namespace GrannyCoop
         private float _killUntil;
         public bool Killing => Time.unscaledTime < _killUntil;
 
-        public void OnGuestCaught()
+        public void OnGuestCaught(byte id)
         {
             if (_ai == null) return;
-            bool wasFocus = _focusGuest;
-            Release("guest caught");
+            bool wasFocus = _focus == id;
+            if (wasFocus) Release("guest" + id + " caught");
+            else if (_focus != HostFocus) return;   // she is busy with the other guest
+            if (_proxy != null && _lastFeet.TryGetValue(id, out var at)) _proxy.transform.position = at;
             _killUntil = Time.unscaledTime + KillSec;
             try
             {
@@ -437,7 +492,7 @@ namespace GrannyCoop
                 }
                 var anim = _ai.animationHolder != null ? _ai.animationHolder.GetComponent<Animation>() : null;
                 if (anim != null) anim.CrossFade("Hit");
-                LoggerUtil.Log("COOP arbiter: Granny finishes the guest (" + KillSec + " s)" + (wasFocus ? "" : " (was not chasing)"));
+                LoggerUtil.Log("COOP arbiter: Granny finishes guest" + id + " (" + KillSec + " s)" + (wasFocus ? "" : " (was not chasing)"));
             }
             catch (Exception e) { LoggerUtil.Log("COOP arbiter kill hold FAILED: " + e.GetType().Name + ": " + e.Message); }
         }
@@ -473,7 +528,7 @@ namespace GrannyCoop
 
         private void Release(string why)
         {
-            if (_ai == null) { _focusGuest = false; return; }
+            if (_ai == null) { _focus = HostFocus; return; }
             try
             {
                 if (_origPlayer != null)
@@ -483,8 +538,8 @@ namespace GrannyCoop
                 }
             }
             catch { }
-            if (_focusGuest) LoggerUtil.Log("COOP arbiter: focus -> host (" + why + ")");
-            _focusGuest = false;
+            if (_focus != HostFocus) LoggerUtil.Log("COOP arbiter: focus -> host (" + why + ")");
+            _focus = HostFocus;
         }
 
         // ---- the dead host's body (v0.10.0) -----------------------------------
@@ -531,7 +586,7 @@ namespace GrannyCoop
 
         public string Status()
         {
-            return "arb=" + (_bound ? (_focusGuest ? "guest" : "host") : "-") + (HostDead ? "(hostDead)" : "") +
+            return "arb=" + (_bound ? FocusName(_focus) : "-") + (HostDead ? "(hostDead)" : "") +
                    " arbSw=" + Switches + " arbLost=" + GuestLost + " gSeen=" + (GuestSeen ? 1 : 0) + " hSeen=" + (HostSeen ? 1 : 0);
         }
     }

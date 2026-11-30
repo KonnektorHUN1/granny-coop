@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Il2Cpp;
 using UnityEngine;
 
@@ -58,9 +59,13 @@ namespace GrannyCoop
         private bool _sawInactive;
         private float _reviveAccum;
 
-        private bool _remoteKnown;
-        private bool _remoteCaught;
-        private byte _remoteCause;
+        // v0.18.0: every other player's last catch edge, by player id.
+        private readonly Dictionary<byte, byte> _remote = new Dictionary<byte, byte>();   // id -> cause (CauseNone = alive)
+        private readonly HashSet<byte> _remoteCaughtIds = new HashSet<byte>();
+        // Whom the spectator view follows (v0.18.0: a living teammate, switchable).
+        private byte _specId = 255;
+        private byte _specLogged = 255;
+        public byte SpectateId => _specId;
 
         private float _bindAccum;
         private float _pollAccum;
@@ -112,8 +117,18 @@ namespace GrannyCoop
         public float HeldFor;
 
         public bool LocalCaught => _localCaught;
-        public bool RemoteCaught => _remoteCaught;
-        public bool RemoteKnown => _remoteKnown;
+        public bool RemoteKnown(byte id) => _remote.ContainsKey(id);
+        public bool RemoteCaught(byte id) => _remoteCaughtIds.Contains(id);
+        /// <summary>Every one of these players is known to be caught (and there is one).</summary>
+        public bool AllCaught(IEnumerable<byte> ids)
+        {
+            int n = 0;
+            foreach (var id in ids) { n++; if (!_remoteCaughtIds.Contains(id)) return false; }
+            return n > 0;
+        }
+        public bool AnyRemoteCaught => _remoteCaughtIds.Count > 0;
+        /// <summary>A player left the session: forget its state.</summary>
+        public void Forget(byte id) { _remote.Remove(id); _remoteCaughtIds.Remove(id); if (_specId == id) _specId = 255; }
 
         /// <summary>True while the game's game-over sequence runs; the pause
         /// override leaves timeScale alone then (v0.7.0).</summary>
@@ -124,28 +139,79 @@ namespace GrannyCoop
         public string CauseName => _cause == CauseNone
             ? (_localCaught ? "dead" : "none")
             : CauseNameOf(_cause);
-        public string RemoteCauseName => CauseNameOf(_remoteCause);
+        public string StatusText
+        {
+            get
+            {
+                var sb = new System.Text.StringBuilder();
+                foreach (var kv in _remote)
+                    sb.Append(sb.Length > 0 ? "," : "").Append(kv.Key).Append(':')
+                      .Append(_remoteCaughtIds.Contains(kv.Key) ? CauseNameOf(kv.Value) : "alive");
+                return "catch=" + (LocalCaught ? CauseName : "alive") + " rcatch=" + (sb.Length > 0 ? sb.ToString() : "?") +
+                       " spec=" + (Spectating ? _specId.ToString() : "no") + " cam='" + _camName + "'";
+            }
+        }
 
-        public string StatusText =>
-            $"catch={(LocalCaught ? CauseName : "alive")} " +
-            $"rcatch={(_remoteKnown ? (RemoteCaught ? RemoteCauseName : "alive") : "?")} " +
-            $"spec={Spectating} cam='{_camName}'";
+        private RemoteAvatar _specAvatar;
 
-        public void Tick(float dt, GameObject player, RemoteAvatar remote, bool inScene,
+        /// <summary>v0.18.0: the living teammate to watch. Keeps the current one
+        /// while it is alive; otherwise the first living one that has a pose.</summary>
+        private RemoteAvatar PickSpectate(IReadOnlyDictionary<byte, RemoteAvatar> avatars)
+        {
+            if (avatars == null || avatars.Count == 0) return null;
+            if (_specId != 255 && avatars.TryGetValue(_specId, out var cur) && !RemoteCaught(_specId)) return cur;
+            foreach (var kv in avatars)
+                if (!RemoteCaught(kv.Key) && kv.Value.HasTarget) { SwitchTo(kv.Key); return kv.Value; }
+            foreach (var kv in avatars)
+                if (!RemoteCaught(kv.Key)) { SwitchTo(kv.Key); return kv.Value; }
+            // Everyone else is dead too: stay on whoever we watched.
+            return _specId != 255 && avatars.TryGetValue(_specId, out var last) ? last : null;
+        }
+
+        private void SwitchTo(byte id)
+        {
+            if (id == _specId) return;
+            if (_specAvatar != null && _specAvatar.FirstPersonHidden) _specAvatar.FirstPersonHidden = false;
+            _specId = id;
+            _seenTarget = false;
+            _posKnown = false;
+        }
+
+        /// <summary>v0.18.0: watch the next living teammate (mouse click while dead).</summary>
+        public void NextTarget(IReadOnlyDictionary<byte, RemoteAvatar> avatars)
+        {
+            if (avatars == null) return;
+            var ids = new List<byte>();
+            foreach (var kv in avatars) if (!RemoteCaught(kv.Key)) ids.Add(kv.Key);
+            if (ids.Count < 2) return;
+            int i = ids.IndexOf(_specId);
+            SwitchTo(ids[(i + 1) % ids.Count]);
+            LoggerUtil.Log("COOP spectate: switched to player " + _specId);
+        }
+
+        public void Tick(float dt, GameObject player, IReadOnlyDictionary<byte, RemoteAvatar> avatars, bool inScene,
                          bool forceSpectate, bool connected, Action<byte, byte> send)
         {
             if (!inScene)
             {
                 _seenTarget = false;
-                StopSpectating(remote);
+                StopSpectating(_specAvatar);
                 return;
             }
 
             _player = player;
 
-            // The peer's body is with Granny while it is dead, so its standing
+            // A player's body is with Granny while it is dead, so its standing
             // avatar is hidden; a fresh Catch edge brings it back.
-            if (remote != null) remote.RemoteDead = _remoteKnown && _remoteCaught;
+            if (avatars != null)
+                foreach (var kv in avatars) kv.Value.RemoteDead = RemoteCaught(kv.Key);
+
+            var remote = PickSpectate(avatars);
+            if (remote != _specAvatar)
+            {
+                if (_specAvatar != null && _specAvatar.FirstPersonHidden) _specAvatar.FirstPersonHidden = false;
+                _specAvatar = remote;
+            }
 
             if (_caught == null || _dead == null)
             {
@@ -214,17 +280,17 @@ namespace GrannyCoop
 
         public void OnMessage(MsgReader r)
         {
+            byte id = r.From;
             byte alive = r.Byte();
             byte cause = r.Byte();
             bool caught = alive == 0;
-            if (_remoteKnown && caught == _remoteCaught) return;
+            if (_remote.ContainsKey(id) && caught == RemoteCaught(id)) return;
 
-            _remoteKnown = true;
-            _remoteCaught = caught;
-            _remoteCause = caught ? cause : CauseNone;
+            _remote[id] = caught ? cause : CauseNone;
+            if (caught) _remoteCaughtIds.Add(id); else _remoteCaughtIds.Remove(id);
             LoggerUtil.Log(caught
-                ? $"COOP catch: remote player caught ({CauseNameOf(cause)})"
-                : "COOP catch: remote player is alive again");
+                ? "COOP catch: player " + id + " caught (" + CauseNameOf(cause) + ")"
+                : "COOP catch: player " + id + " is alive again");
         }
 
         /// <summary>Re-announce our state after a (re)connect: the peer may have
@@ -275,9 +341,10 @@ namespace GrannyCoop
             _cause = CauseNone;
             _sawInactive = false;
             _reviveAccum = 0f;
-            _remoteKnown = false;
-            _remoteCaught = false;
-            _remoteCause = CauseNone;
+            _remote.Clear();
+            _remoteCaughtIds.Clear();
+            _specId = 255;
+            _specAvatar = null;
             _bindAccum = 0f;
             _pollAccum = 0f;
             _logAccum = 0f;
@@ -563,8 +630,14 @@ namespace GrannyCoop
                 _posKnown = false;
                 _camLogged = false;
                 LoggerUtil.Log(_localCaught
-                    ? "COOP spectate: watching the other player"
+                    ? "COOP spectate: watching player " + _specId
                     : "COOP spectate: forced follow (QA)");
+                _specLogged = _specId;
+            }
+            else if (_specLogged != _specId)
+            {
+                _specLogged = _specId;
+                LoggerUtil.Log("COOP spectate: now watching player " + _specId);
             }
 
             if (!remote.FirstPersonHidden) remote.FirstPersonHidden = true;

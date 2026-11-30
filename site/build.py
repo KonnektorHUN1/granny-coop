@@ -9,7 +9,7 @@ import sys
 
 OWNER = sys.argv[1] if len(sys.argv) > 1 else "OWNER"
 REPO = "granny-coop"
-VERSION = "0.17.2"
+VERSION = "0.18.0"
 # Versions in PATCH_NOTES that have no GitHub release (and installer) yet.
 UNRELEASED = set()
 GAME_BUILD = "v1.3.5 (buildid 26572705)"
@@ -46,6 +46,7 @@ FEATURES = {
         ("Network", "Resync and lag smoothing", "Every few seconds the game checks for anything out of sync and fixes it."),
     ],
     "review": [
+        ("Players", "Up to 3 players", "Host plus two guests: everyone sees everyone, Granny goes for the nearest player she sees, and the day ends when all three are caught. Tested with three game copies on one PC, not yet by three real players."),
         ("Death", "First-person spectating", "See through your teammate's eyes, with their held items in view."),
         ("Granny", "Granny finishes her kill", "The kill animation plays out before she goes after the other player."),
         ("Escape", "Joint escape", "Both players must be close. The cutscene plays on both screens at once and you stay connected."),
@@ -63,12 +64,19 @@ FEATURES = {
     ],
     "broken": [
         ("Death", "Revive", "Hold F next to a dead teammate. In development: locked off for now."),
-        ("Players", "More than 2 players", ""),
     ],
 }
 
 # Newest first. (version, date, headline, [notes]). The first one is shown open.
 PATCH_NOTES = [
+    ("0.18.0", "2026-11-30", "Three players", [
+        "Up to 3 players: the host and two guests. Join by IP or Steam invite as before.",
+        "Everyone sees the other two players, what they hold, where they hide and when they are caught.",
+        "Granny goes for the nearest player she can see, and loses each guest separately.",
+        "The day ends only when all three are caught. While you are dead you watch a living teammate; click to switch to the other one.",
+        "Escaping needs every living player at the exit; the dead are left behind.",
+        "Everyone needs 0.18.0: older versions can't join a 0.18.0 game.",
+    ]),
     ("0.17.2", "2026-11-30", "Pause menu and well fixes", [
         "The pause menu works again in co-op. Before, Resume and Main Menu did nothing and the menu stayed on screen until a restart.",
         "The well winch can be cranked again. 0.17.1 stopped both players from turning it.",

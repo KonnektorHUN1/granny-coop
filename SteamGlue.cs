@@ -75,7 +75,7 @@ namespace GrannyCoop
 
         public static ulong CreateLobbyCall()
         {
-            return SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, 2).m_SteamAPICall;
+            return SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypeFriendsOnly, Protocol.MaxPlayers).m_SteamAPICall;
         }
 
         public static ulong JoinLobbyCall(ulong lobby)

@@ -11,8 +11,8 @@ same on both screens.
 | Game | Granny (DVloper), Steam app 962400 |
 | Tested build | Steam buildid **26572705** (v1.3.5), Unity 6000.0.68f1, IL2CPP |
 | Loader | MelonLoader 0.7.3 (installed for you) |
-| Mod version | **0.17.2 (Beta)** |
-| Players | 2 (host + one guest) |
+| Mod version | **0.18.0 (Beta)** |
+| Players | Up to 3 (host + two guests) |
 | Connection | Steam friend invite (Steam P2P), or direct IP on UDP **47777** (LAN, Radmin VPN, ZeroTier, port forward) |
 
 ## Requirements
@@ -91,6 +91,8 @@ page) into `Mods\`.
 
 ### 🔍 Needs review from players
 
+- Up to 3 players (host + two guests): tested with three game copies on one PC, not yet by
+  three real players
 - First-person spectating with the teammate's held items in view
 - Granny finishes her kill animation before going after the other player
 - Joint escape: both players must be close; the escape cutscene plays on both screens
@@ -110,7 +112,6 @@ page) into `Mods\`.
 ### ⛔ Not working / in development
 
 - **Revive** (hold F next to a dead teammate): in development, locked off
-- More than 2 players
 
 Found a bug? Open an [issue](https://github.com/KonnektorHUN1/granny-coop/issues) with what
 happened, who was host, and both players' `MelonLoader\Latest.log`.
