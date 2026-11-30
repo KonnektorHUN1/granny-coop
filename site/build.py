@@ -9,7 +9,9 @@ import sys
 
 OWNER = sys.argv[1] if len(sys.argv) > 1 else "OWNER"
 REPO = "granny-coop"
-VERSION = "0.17.0"
+VERSION = "0.17.1"
+# Versions in PATCH_NOTES that have no GitHub release (and installer) yet.
+UNRELEASED = {"0.17.1"}
 GAME_BUILD = "v1.3.5 (buildid 26572705)"
 
 # key, title, blurb, bar fill (%), css colour variable
@@ -57,6 +59,7 @@ FEATURES = {
         ("Death", "Spider, falling and explosion deaths", "Should work like Granny's catch, but nobody has tested them yet."),
         ("Granny", "Granny spotting the guest", "The host emulates Granny's eyes for the guest, so it can differ slightly from single player."),
         ("World", "Hearing your friend's knocked-over objects", "Granny hears them, but the sound may not play for you."),
+        ("World", "The well winch", "New in 0.17.1: pulling up the rope with the winch handle shows for both players. Not tested by players yet."),
     ],
     "broken": [
         ("Death", "Revive", "Hold F next to a dead teammate. In development: locked off for now."),
@@ -66,6 +69,12 @@ FEATURES = {
 
 # Newest first. (version, date, headline, [notes]). The first one is shown open.
 PATCH_NOTES = [
+    ("0.17.1", "2026-11-30", "Fixes from your playtests", [
+        "Picking up an item no longer messes up your friend's hand. Before, if one player held something and the other picked up an item, the first player's Space key dropped the friend's item out of their own hand.",
+        "Granny can no longer track a player through walls. When she loses sight of the guest she searches where she last saw them, then goes back to patrolling.",
+        "Granny turns to the host when she can see him and the guest is out of sight, and notices a player standing right next to her.",
+        "The well: turning the winch handle to pull up the rope now shows for both players. New and not tested by players yet.",
+    ]),
     ("0.17.0", "2026-11-29", "A real player model", [
         "Your friend is now a white human figure instead of a placeholder: head, body, arms and legs with smooth joints.",
         "It walks with swinging arms and legs, crouches by bending the knees, and its head follows where your friend looks.",
@@ -150,7 +159,9 @@ def patch_notes():
             f'<summary><span class="pn-ver">v{e(ver)}</span><span class="pn-head">{e(head)}</span>{latest}'
             f'<time datetime="{e(date)}">{e(date)}</time></summary>'
             f'<ul>{items}</ul>'
-            f'<a class="pn-link" href="{GH}/releases/tag/v{e(ver)}">Release page ↗</a></details>')
+            + (f'<a class="pn-link" href="{GH}/commits/main">Source on GitHub (no download yet) ↗</a></details>'
+               if ver in UNRELEASED else
+               f'<a class="pn-link" href="{GH}/releases/tag/v{e(ver)}">Release page ↗</a></details>'))
     return "".join(out)
 
 
