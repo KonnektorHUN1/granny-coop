@@ -101,6 +101,17 @@ namespace GrannyCoop
         public bool HostSeen { get; private set; }
 
         private const float Hold = 4f;   // seconds a focus is kept once chosen
+        // v0.17.1 (player report: once she spotted the guest she ignored the
+        // host and "knew where the guest was all the time"). The proxy used to
+        // follow the guest live forever. Now it only follows while she sees
+        // the guest (plus a short grace for a flickering line of sight), then
+        // stays at the last place she saw them; after LoseSec unseen she gives
+        // up and patrols again, as she does when she loses a player.
+        private const float SightGrace = 0.75f;
+        private const float LoseSec = 5f;
+        private const float NoticeDist = 3f;  // a host this close is noticed even unseen
+        private float _guestLastSeen = -999f;
+        public int GuestLost { get; private set; }
 
         public void Reset()
         {
@@ -194,13 +205,17 @@ namespace GrannyCoop
             bool guestOk = guest != null && guest.HasTarget && guestAlive && hostPlayer != null;
             Vector3 guestFeet = guestOk ? guest.Target : Vector3.zero;
 
-            if (_proxy != null && guestOk)
+            GuestSeen = guestOk && !GuestHidden && InSight(guestFeet);
+            float now = Time.time;
+            if (GuestSeen) _guestLastSeen = now;
+
+            // v0.17.1: the proxy is where she BELIEVES the guest is: live while
+            // seen, frozen at the last sighting once the guest is out of view.
+            if (_proxy != null && guestOk && (GuestSeen || now - _guestLastSeen < SightGrace || !_focusGuest))
             {
                 _proxy.transform.position = guestFeet;
                 _proxy.transform.rotation = Quaternion.Euler(0f, guest.TargetYaw, 0f);
             }
-
-            GuestSeen = guestOk && !GuestHidden && InSight(guestFeet);
 
             // QA: while the host is dead, say whether she is going anywhere.
             if (hostDead)
@@ -251,7 +266,7 @@ namespace GrannyCoop
                 }
             }
             HostSeen = !hostDead && hostPlayer != null && hostPlayer.activeInHierarchy &&
-                       InSight(hostPlayer.transform.position);
+                       (InSight(hostPlayer.transform.position) || SeesHostBody(hostPlayer, ai));
             HostDead = hostDead;
 
             // Granny stunned, frozen or busy with a catch: leave the game alone.
@@ -259,8 +274,9 @@ namespace GrannyCoop
             try { busy = (!hostDead && ai.playerGetCaught) || ai.hitByArrow || ai.hitByGun || ai.hitByCar || ai.freeze || ai.hitByPepperStart; }
             catch { busy = true; }
 
-            float now = Time.time;
             bool want = _focusGuest;
+            bool lost = false;
+            float unseen = now - _guestLastSeen;
             if (!guestOk || busy)
                 want = false;
             else if (GuestSeen && HostSeen)
@@ -272,7 +288,10 @@ namespace GrannyCoop
                 }
             }
             else if (GuestSeen) want = true;
-            else if (HostSeen && now >= _holdUntil) want = false;
+            // The guest is out of sight and she can see the host: go for the
+            // host (the 4 s hold only guards against a flickering sight line).
+            else if (HostSeen && (now >= _holdUntil || unseen > 1f)) want = false;
+            else if (_focusGuest && unseen >= LoseSec) { want = false; lost = true; }
             else if (hostDead && !GuestSeen && now >= _holdUntil) want = false;
 
             if (want != _focusGuest)
@@ -280,9 +299,10 @@ namespace GrannyCoop
                 _focusGuest = want;
                 _holdUntil = now + Hold;
                 Switches++;
-                LoggerUtil.Log($"COOP arbiter: focus -> {(want ? "guest" : "host")} " +
+                LoggerUtil.Log($"COOP arbiter: focus -> {(want ? "guest" : "host")}{(lost ? " (lost the guest)" : "")} " +
                                $"(guestSeen={GuestSeen} hostSeen={HostSeen} granny={ai.transform.position} " +
                                $"guest={guestFeet})");
+                if (lost) LoseGuest(ai);
             }
 
             try
@@ -330,6 +350,61 @@ namespace GrannyCoop
                 _logAccum += dt;
                 if (_logAccum > 5f) { _logAccum = 0f; LoggerUtil.Log("COOP arbiter write FAILED: " + e.GetType().Name + ": " + e.Message); }
             }
+        }
+
+        /// <summary>v0.17.1: the host's body as the game's trigger would see it:
+        /// the controller's head/centre in sight, or standing right next to her.</summary>
+        private bool SeesHostBody(GameObject hostPlayer, EnemyAIGranny ai)
+        {
+            try
+            {
+                var cc = hostPlayer.GetComponentInChildren<CharacterController>();
+                Vector3 centre = cc != null ? cc.transform.TransformPoint(cc.center) : hostPlayer.transform.position;
+                var flat = centre - ai.transform.position; flat.y = 0f;
+                if (flat.magnitude < NoticeDist && Mathf.Abs(centre.y - ai.transform.position.y) < 3f) return true;
+                if (_eye == null || _eyeT == null || !_eye.isActiveAndEnabled) return false;
+                float half = cc != null ? cc.height * 0.5f * cc.transform.lossyScale.y : 1.5f;
+                return SeesBody(centre, hostPlayer.transform) || SeesBody(centre + Vector3.up * half * 0.8f, hostPlayer.transform);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Like Sees, but a ray stopped by the host's own collider is
+        /// a sighting (that is what EnemyEye's ray hitting the player means).</summary>
+        private bool SeesBody(Vector3 p, Transform body)
+        {
+            try
+            {
+                var from = _eyeT.position;
+                var d = p - from;
+                if (d.magnitude > _seeRange) return false;
+                if (Vector3.Angle(d, _eyeT.forward) > _seeAngle) return false;
+                RaycastHit hit;
+                if (!Physics.Linecast(from, p, out hit, _layerMask)) return true;
+                return hit.collider != null && hit.collider.transform.IsChildOf(body);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>v0.17.1: she lost the guest. Like losing a player in single
+        /// player: stop the chase and pick a waypoint, without being handed the
+        /// host's position either.</summary>
+        private void LoseGuest(EnemyAIGranny ai)
+        {
+            GuestLost++;
+            try
+            {
+                if (_origPlayer != null && ai.player != _origPlayer) ai.player = _origPlayer;
+                ai.seePlayer = false;
+                ai.huntPlayer = false;
+                ai.grannyIsFollow = false;
+                ai.GrannyGonnaSmack = false;
+                ai.playerNearGranny = false;
+                ai.newNav();
+                LoggerUtil.Log("COOP arbiter: lost the guest, patrolling (target='" +
+                               (ai.target != null ? ai.target.name : "-") + "')");
+            }
+            catch (Exception e) { LoggerUtil.Log("COOP arbiter: lose-guest FAILED: " + e.GetType().Name + ": " + e.Message); }
         }
 
         /// <summary>The guest was caught on its own client: drop it and let
@@ -457,7 +532,7 @@ namespace GrannyCoop
         public string Status()
         {
             return "arb=" + (_bound ? (_focusGuest ? "guest" : "host") : "-") + (HostDead ? "(hostDead)" : "") +
-                   " arbSw=" + Switches + " gSeen=" + (GuestSeen ? 1 : 0) + " hSeen=" + (HostSeen ? 1 : 0);
+                   " arbSw=" + Switches + " arbLost=" + GuestLost + " gSeen=" + (GuestSeen ? 1 : 0) + " hSeen=" + (HostSeen ? 1 : 0);
         }
     }
 }

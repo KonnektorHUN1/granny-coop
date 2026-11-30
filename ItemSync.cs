@@ -350,6 +350,9 @@ namespace GrannyCoop
                     catch { }
                 }
                 e.Last = v;
+                // v0.17.1: a flag that is already set at prepare is in this
+                // end's own hand; owner 0 made the peer mirror it into ITS hand.
+                e.Owner = v ? SideOf(role) : OwnerNone;
                 if (v)
                 {
                     trueNow++;
@@ -456,11 +459,37 @@ namespace GrannyCoop
             }
         }
 
+        /// <summary>v0.17.1: true while the item is in the peer's hand. This
+        /// end keeps its own have-flag false for such items (see Apply).</summary>
+        private static bool PeerHolds(Entry e, CoopRole role)
+        {
+            return e.Owner != OwnerNone && e.Owner != SideOf(role);
+        }
+
         private void Apply(Entry e, bool value, byte owner, CoopRole role)
         {
             bool before = Read(e);
-            bool ok = Write(e, value);
-            e.Last = value;
+            // v0.17.1: an old owner-0 "have" is attributed to the sender, never
+            // mirrored into our own hand (that made one pickup fill two hands).
+            if (value && owner == OwnerNone)
+                owner = role == CoopRole.Host ? OwnerGuest : OwnerHost;
+            bool peerOwned = value && owner != SideOf(role);
+
+            // v0.17.1: a "none" for an item that is in OUR hand is stale (the
+            // peer's view lags ours); dropping it here would empty our hand.
+            if (!value && before && e.Owner == SideOf(role))
+            {
+                LoggerUtil.Log("COOP items: ignored stale none for " + e.Name + " (held here)");
+                return;
+            }
+
+            // v0.17.1 (player report): the peer's pickup must NOT set our
+            // have-flag. The game has one hand: with the peer's flag set too,
+            // our drop key dropped the PEER's item out of our hand and our own
+            // item was treated as dropped. Our flag mirrors only our own hand.
+            bool localFlag = value && !peerOwned;
+            bool ok = (before == localFlag) || Write(e, localFlag);
+            e.Last = localFlag;
             e.Owner = value ? owner : OwnerNone;
             Applied++;
 
@@ -475,7 +504,7 @@ namespace GrannyCoop
             // (the avatar), not ours. Owner 0 means "unknown" (held before the
             // session started) and keeps the old local-hand mirror.
             var world = WorldOf(e);
-            bool mine = !value || owner == OwnerNone || owner == SideOf(role);
+            bool mine = !peerOwned;
             if (mine)
             {
                 // Covers both "we own it now" and "nobody owns it any more":
@@ -1156,6 +1185,9 @@ namespace GrannyCoop
                     // Player root is inactive, so Last can be seconds behind
                     // exactly when a client asks for the table.
                     bool v = e.Have != null && e.Have.CanRead ? Read(e) : e.Last;
+                    // v0.17.1: the guest's item is not in our flags any more;
+                    // it is still held, by the guest.
+                    if (!v && e.Owner == OwnerGuest) v = true;
                     w.Write(e.Hash);
                     w.Write((byte)(v ? 1 : 0));
                     w.Write(v ? e.Owner : OwnerNone);
@@ -1211,12 +1243,14 @@ namespace GrannyCoop
                         // matches (the item was in our hand before we joined),
                         // and that is what decides whether we show it on the
                         // peer's avatar, so compare it too.
-                        if (Read(e) != value || e.Owner != (value ? owner : OwnerNone))
+                        byte want = value ? (owner == OwnerNone ? (role == CoopRole.Host ? OwnerGuest : OwnerHost) : owner) : OwnerNone;
+                        bool wantLocal = value && want == SideOf(role);
+                        if (Read(e) != wantLocal || e.Owner != want)
                         {
                             Apply(e, value, owner, role);
                             applied++;
                         }
-                        else e.Last = value;
+                        else e.Last = wantLocal;
                     }
                     _gotSnapshot = true;
                     LoggerUtil.Log("COOP items: snapshot n=" + n + " changed=" + applied);

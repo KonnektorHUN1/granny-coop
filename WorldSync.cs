@@ -630,6 +630,7 @@ namespace GrannyCoop
         public Action OnRevive;       // kind 12: the teammate revived us (v0.16.0)
         public Action<byte> OnEscape; // kind 13: the teammate escaped (v0.16.0)
         public Action<byte, MsgReader> OnDrop;   // kinds 7-9: DropSync
+        public Action<byte, MsgReader> OnWell;   // kinds 20-21: WellSync (v0.17.1)
 
         public void OnMessage(MsgReader r, CoopRole role, Func<byte[], bool> send)
         {
@@ -639,6 +640,7 @@ namespace GrannyCoop
             if (kind == EscapeSync.KEscape) { OnEscape?.Invoke(r.Byte()); return; }
             if (kind == EscapeSync.KProgress) { uint pm = r.Byte() | ((uint)r.Byte() << 8) | ((uint)r.Byte() << 16) | ((uint)r.Byte() << 24); EscapeSync.OnProgress(pm); return; }
             if ((kind >= DropSync.KSpawn && kind <= DropSync.KDespawn) || kind == DropSync.KList) { OnDrop?.Invoke(kind, r); return; }
+            if (kind == WellSync.KPose || kind == WellSync.KReq) { OnWell?.Invoke(kind, r); return; }
             if (!_indexed) return;
             if (kind == KTag)
             {

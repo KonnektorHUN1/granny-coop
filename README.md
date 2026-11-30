@@ -11,7 +11,7 @@ same on both screens.
 | Game | Granny (DVloper), Steam app 962400 |
 | Tested build | Steam buildid **26572705** (v1.3.5), Unity 6000.0.68f1, IL2CPP |
 | Loader | MelonLoader 0.7.3 (installed for you) |
-| Mod version | **0.17.0 (Beta)** |
+| Mod version | **0.17.1 (Beta)** |
 | Players | 2 (host + one guest) |
 | Connection | Steam friend invite (Steam P2P), or direct IP on UDP **47777** (LAN, Radmin VPN, ZeroTier, port forward) |
 

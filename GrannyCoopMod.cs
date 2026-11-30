@@ -3,7 +3,7 @@ using MelonLoader;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.17.0", "coop-anything")]
+[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.17.1", "coop-anything")]
 [assembly: MelonGame("DVloper", "Granny")]
 
 namespace GrannyCoop
@@ -22,6 +22,7 @@ namespace GrannyCoop
         private readonly WorldSync _world = new WorldSync();
         private readonly HideSync _hide = new HideSync();
         private readonly DropSync _drops = new DropSync();
+        private readonly WellSync _well = new WellSync();   // v0.17.1
         private bool _hideQaOn, _hideQaOff, _wqClip, _wqShove, _dqDrop, _dqPick, _tqDone, _sqLock, _sqOpen, _sqReport, _epDone;
         private string _saunaBaseTag;
         private LobbyMenu _lobby;
@@ -129,7 +130,7 @@ namespace GrannyCoop
             _items.PlaceTest = _cfg.PlaceTest;
             _items.ItemProbe = _cfg.ItemProbe;
             _probe.DropVis = _cfg.DropVis;
-            LoggerUtil.Log($"COOP initialised v0.17.0 role={_cfg.Role} name='{_cfg.PlayerName}' " +
+            LoggerUtil.Log($"COOP initialised v0.17.1 role={_cfg.Role} name='{_cfg.PlayerName}' " +
                            $"addr={_cfg.Address}:{_cfg.Port} autoplay={_cfg.AutoPlay} probe={_cfg.Probe} " +
                            $"doortest={_cfg.DoorTest} itemtest={_cfg.ItemTest} placetest={_cfg.PlaceTest} iprobe={_cfg.ItemProbe} " +
                            $"dropvis={_cfg.DropVis} " +
@@ -170,6 +171,7 @@ namespace GrannyCoop
             _drops.IsHouseObject = _world.IsIndexed;
             _drops.Template = (t, n) => _world.Template(t, n);
             _world.OnDrop = (k, r) => _drops.OnMessage(k, r);
+            _world.OnWell = (k, r) => _well.OnMessage(k, r, _cfg.Role, _net.SendWorld);
             _world.OnHide = spot => _hide.OnMessage(spot);
             _world.OnRevive = Revive;
             _world.OnEscape = kind => EscapeSync.OnMessage(kind, FindRoot("Player"));
@@ -655,6 +657,8 @@ namespace GrannyCoop
         public override void OnLateUpdate()
         {
             LateViewModel();
+            if (_net != null && _cfg != null && _scene == "Scene")
+                _well.LateTick(UnityEngine.Time.unscaledDeltaTime, _cfg.Role, _net.Connected, _net.SendWorld);
             _lobby?.TickRules(UnityEngine.Time.unscaledTime);
             _catch.ApplyLate();
 
@@ -705,6 +709,7 @@ namespace GrannyCoop
             _world.Reset();
             _hide.Reset();
             _drops.Reset();
+            _well.Reset();
             _remote.RemoteHidden = false;
             _remote.ClearProne();
             DeathHold.Reset();
@@ -1066,7 +1071,7 @@ namespace GrannyCoop
                                " ih=" + _items.StateFingerprint() +
                                (_cfg.Role == CoopRole.Host ? " " + _arb.Status() : "") +
                                " " + DeathHold.Status() + " " + _lobby?.Status() +
-                               " " + _world.Status() + " wfp=" + _world.Fingerprint() + " " + _hide.Status() + " " + _drops.Status());
+                               " " + _world.Status() + " wfp=" + _world.Fingerprint() + " " + _hide.Status() + " " + _drops.Status() + " " + _well.Status());
             if (_cfg != null && _cfg.ItemDump && _net != null)
                 LoggerUtil.Log("COOP itemdump " + _items.FullDump());
         }
