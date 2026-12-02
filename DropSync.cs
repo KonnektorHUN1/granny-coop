@@ -334,6 +334,13 @@ namespace GrannyCoop
                     Despawned++;
                     LoggerUtil.Log("COOP drops: peer picked up id=" + id.ToString("X") + ", removed here");
                 }
+                else
+                {
+                    // v0.19.0 (owner report: a quick drop and pick-up duplicated the
+                    // item): the pick-up overtook the drop. Remember it, so the late
+                    // drop does not leave a copy lying here.
+                    _dead[id] = Time.unscaledTime;
+                }
                 return;
             }
             string tag = kind == KSpawn ? r.Str() : null;

@@ -9,7 +9,7 @@ import sys
 
 OWNER = sys.argv[1] if len(sys.argv) > 1 else "OWNER"
 REPO = "granny-coop"
-VERSION = "0.18.0"
+VERSION = "0.19.0"
 # Versions in PATCH_NOTES that have no GitHub release (and installer) yet.
 UNRELEASED = set()
 GAME_BUILD = "v1.3.5 (buildid 26572705)"
@@ -46,6 +46,21 @@ FEATURES = {
         ("Network", "Resync and lag smoothing", "Every few seconds the game checks for anything out of sync and fixes it."),
     ],
     "review": [
+        ("Granny", "Granny's animation for guests", "Guests see the host's Granny animation: no walking in place, no T-pose."),
+        ("Granny", "Hitting Granny", "Shotgun, crossbow, pepper spray, the car and the freeze trap knock her out in every player's game."),
+        ("Granny", "Chase music", "Only the player Granny is chasing hears the chase music."),
+        ("Granny", "Granny's bear traps", "The traps she drops show up for everyone and disappear for everyone."),
+        ("Death", "Spectating fixes", "The house stays lit while you spectate, and a hiding teammate is shown from their hiding view."),
+        ("Players", "Death ragdoll", "A killed player falls as a ragdoll, which freezes after a few seconds."),
+        ("Players", "Falling and getting up", "After a bad landing your friend falls over and gets back up."),
+        ("Players", "Climbing through the window", "Your friend climbs out of and in through the window instead of vanishing."),
+        ("Items", "Loaded crossbow and shotgun", "Shown loaded in the player's hand, and still loaded when someone else picks them up."),
+        ("Items", "Crossbow darts", "A fired dart flies in every player's game."),
+        ("Items", "Quick drop and pick-up", "Dropping and quickly picking an item back up no longer duplicates it."),
+        ("World", "Cellar elevator", "The elevator and its door move for everyone."),
+        ("World", "Playhouse window", "The little window opens for everyone once both cogwheels are in."),
+        ("World", "Remote-control lock and steel door", "Unlocking them opens the door for every player, not just visually."),
+        ("World", "Spiders", "The upstairs spider and the big cellar spider are where the host's are, for everyone."),
         ("Players", "Up to 3 players", "Host plus two guests: everyone sees everyone, Granny goes for the nearest player she sees, and the day ends when all three are caught. Tested with three game copies on one PC, not yet by three real players."),
         ("Death", "First-person spectating", "See through your teammate's eyes, with their held items in view."),
         ("Granny", "Granny finishes her kill", "The kill animation plays out before she goes after the other player."),
@@ -64,11 +79,29 @@ FEATURES = {
     ],
     "broken": [
         ("Death", "Revive", "Hold F next to a dead teammate. In development: locked off for now."),
+        ("World", "Numbered boxes in the cellar", "Not synced yet."),
     ],
 }
 
-# Newest first. (version, date, headline, [notes]). The first one is shown open.
+# Newest first. (version, date, headline, [notes], [needs review], major). The first one is shown open.
+# The last two are optional: a blue "Needs review" list and a MAJOR UPDATE badge.
 PATCH_NOTES = [
+    ("0.19.0", "2026-12-03", "Your playtest list, fixed", [
+        "Granny looks the same for everyone: guests no longer see her walk in place or T-pose.",
+        "Shooting her, spraying her, hitting her with the car or freezing her now counts in every player's game.",
+        "Only the player Granny is chasing hears the chase music.",
+        "Spectating: the house stays lit (no more black upstairs), and a teammate hiding under a bed or in a box is shown from their hiding view.",
+        "Granny's bear traps, the cellar elevator and its door, flying crossbow darts and both spiders (upstairs and the big one in the cellar) are synced.",
+        "Player models fall as a ragdoll when killed (it freezes after a few seconds, so nobody can kick it), fall over and get back up after a bad landing, and climb through the window instead of vanishing.",
+        "Everyone needs 0.19.0: older versions can't join.",
+    ], [
+        "A loaded crossbow or shotgun shown in the player's hand, and still loaded when someone else picks it up.",
+        "The little playhouse window opening after both cogwheels are in, for every player.",
+        "The remote-control lock and the steel door opening for every player, not only looking open.",
+        "Dropping and quickly picking an item back up no longer duplicating it.",
+        "The window climbing animation.",
+        "Getting bitten by the spiders as a guest.",
+    ], True),
     ("0.18.0", "2026-11-30", "Three players", [
         "Up to 3 players: the host and two guests. Join by IP or Steam invite as before.",
         "Everyone sees the other two players, what they hold, where they hide and when they are caught.",
@@ -164,14 +197,23 @@ def feature_groups():
 
 def patch_notes():
     out = []
-    for i, (ver, date, head, notes) in enumerate(PATCH_NOTES):
+    for i, pn in enumerate(PATCH_NOTES):
+        ver, date, head, notes = pn[:4]
+        review = pn[4] if len(pn) > 4 else []
+        major = pn[5] if len(pn) > 5 else False
         items = "".join(f"<li>{e(n)}</li>" for n in notes)
         latest = '<span class="pn-new">Latest</span>' if i == 0 else ""
+        badge = '<span class="pn-major">Major update</span>' if major else ""
+        rev = ""
+        if review:
+            rev = ('<div class="pn-review"><span class="pn-review-h">Needs review</span>'
+                   '<p>Built and tested with three game copies on one PC, but not yet by players. Tell us how these work for you.</p>'
+                   '<ul>' + "".join(f"<li>{e(n)}</li>" for n in review) + '</ul></div>')
         out.append(
-            f'<details class="pn wood"{" open" if i == 0 else ""}>'
-            f'<summary><span class="pn-ver">v{e(ver)}</span><span class="pn-head">{e(head)}</span>{latest}'
+            f'<details class="pn wood{" pn-is-major" if major else ""}"{" open" if i == 0 else ""}>'
+            f'<summary><span class="pn-ver">v{e(ver)}</span><span class="pn-head">{e(head)}</span>{badge}{latest}'
             f'<time datetime="{e(date)}">{e(date)}</time></summary>'
-            f'<ul>{items}</ul>'
+            f'<ul>{items}</ul>{rev}'
             + (f'<a class="pn-link" href="{GH}/commits/main">Source on GitHub (no download yet) ↗</a></details>'
                if ver in UNRELEASED else
                f'<a class="pn-link" href="{GH}/releases/tag/v{e(ver)}">Release page ↗</a></details>'))

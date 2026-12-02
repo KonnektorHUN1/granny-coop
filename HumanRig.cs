@@ -220,6 +220,91 @@ namespace GrannyCoop
             }
         }
 
+        // ---- v0.19.0: ragdoll on death -----------------------------------------------
+        //
+        // Owner request: a killed player falls as a ragdoll, which then freezes so
+        // nobody can kick it around. Each big bone gets a rigidbody, a capsule and a
+        // CharacterJoint to its parent bone; after a few seconds the bodies go
+        // kinematic and stop colliding. Undone (rest pose back) when they get up.
+
+        private struct Rest { public Transform T; public Vector3 P; public Quaternion R; }
+        private readonly List<Rest> _rest = new List<Rest>();
+        private readonly List<Rigidbody> _bodies = new List<Rigidbody>();
+        private readonly List<Component> _added = new List<Component>();
+        public bool Ragdolled => _bodies.Count > 0;
+        public bool RagdollFrozen { get; private set; }
+
+        private Rigidbody Body(Transform t, Transform parent, float radius, float length, bool down, float mass, Collider[] ignore)
+        {
+            _rest.Add(new Rest { T = t, P = t.localPosition, R = t.localRotation });
+            var rb = t.gameObject.AddComponent<Rigidbody>();
+            rb.mass = mass;
+            rb.linearDamping = 0.3f;
+            rb.angularDamping = 0.6f;
+            rb.interpolation = RigidbodyInterpolation.Interpolate;
+            var c = t.gameObject.AddComponent<CapsuleCollider>();
+            c.radius = radius;
+            c.height = Mathf.Max(length, radius * 2f);
+            c.center = new Vector3(0f, (down ? -1f : 1f) * length * 0.5f, 0f);
+            c.direction = 1;
+            if (ignore != null) foreach (var o in ignore) { try { if (o != null) Physics.IgnoreCollision(c, o, true); } catch { } }
+            foreach (var other in _added) { var oc = other.TryCast<Collider>(); if (oc != null) Physics.IgnoreCollision(c, oc, true); }
+            _added.Add(c);
+            if (parent != null)
+            {
+                var prb = parent.GetComponent<Rigidbody>();
+                if (prb != null)
+                {
+                    var j = t.gameObject.AddComponent<CharacterJoint>();
+                    j.connectedBody = prb;
+                    j.enableProjection = true;
+                    _added.Insert(0, j);
+                }
+            }
+            _bodies.Add(rb);
+            return rb;
+        }
+
+        /// <param name="push">Velocity given to the hips (the fall's direction).</param>
+        /// <param name="ignore">Colliders the body must not touch (the local player).</param>
+        public void StartRagdoll(Vector3 push, Collider[] ignore)
+        {
+            if (Ragdolled) return;
+            RagdollFrozen = false;
+            var hips = Body(_pelvis, null, 0.16f, 0.25f, false, 12f, ignore);
+            Body(_spine, _pelvis, 0.17f, 0.50f, false, 14f, ignore);
+            Body(_head, _spine, 0.12f, 0.25f, false, 5f, ignore);
+            for (int i = 0; i < 2; i++)
+            {
+                Body(_shoulder[i], _spine, 0.06f, 0.28f, true, 2.5f, ignore);
+                Body(_elbow[i], _shoulder[i], 0.05f, 0.30f, true, 2f, ignore);
+                Body(_hip[i], _pelvis, 0.08f, 0.43f, true, 8f, ignore);
+                Body(_knee[i], _hip[i], 0.065f, 0.47f, true, 5f, ignore);
+            }
+            hips.linearVelocity = push;
+        }
+
+        /// <summary>Stop the bodies where they lie: nothing moves them any more.</summary>
+        public void FreezeRagdoll()
+        {
+            if (!Ragdolled || RagdollFrozen) return;
+            RagdollFrozen = true;
+            foreach (var rb in _bodies) { try { rb.isKinematic = true; rb.detectCollisions = false; } catch { } }
+        }
+
+        /// <summary>Back to the posable figure (alive again).</summary>
+        public void EndRagdoll()
+        {
+            if (!Ragdolled) return;
+            foreach (var rb in _bodies) { try { rb.isKinematic = true; } catch { } }
+            foreach (var c in _added) { try { Object.Destroy(c); } catch { } }
+            foreach (var rb in _bodies) { try { Object.Destroy(rb); } catch { } }
+            _added.Clear(); _bodies.Clear();
+            foreach (var r in _rest) { try { r.T.localPosition = r.P; r.T.localRotation = r.R; } catch { } }
+            _rest.Clear();
+            RagdollFrozen = false;
+        }
+
         private static Transform Joint(string name, Transform parent, Vector3 localPos)
         {
             var go = new GameObject(name);

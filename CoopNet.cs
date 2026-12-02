@@ -429,10 +429,11 @@ namespace GrannyCoop
         }
 
         /// <summary>Host only: the authoritative Granny transform, 20 Hz.</summary>
-        public bool SendGranny(byte flags, float x, float y, float z, float yaw)
+        public bool SendGranny(byte flags, float x, float y, float z, float yaw, string clip, byte chased)
         {
             if (Role != CoopRole.Host || !Connected) return false;
-            return Broadcast(W(MsgType.Granny).Byte(flags).Float(x).Float(y).Float(z).Float(yaw).ToArray());
+            return Broadcast(W(MsgType.Granny).Byte(flags).Float(x).Float(y).Float(z).Float(yaw)
+                .Str(clip ?? "").Byte(chased).ToArray());
         }
 
         /// <summary>Either side: one door message. The body is built by DoorSync;

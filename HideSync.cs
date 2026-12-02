@@ -28,6 +28,7 @@ namespace GrannyCoop
             public GameObject Lid;
             public float LidClosedX, LidOpenX;
             public Transform BedCam;   // v0.17.0: beds only, where the hider's eye is
+            public Transform View;     // v0.19.0: the hiding view's camera (beds, coffins, car)
         }
 
         private readonly List<Spot> _spots = new List<Spot>();
@@ -78,6 +79,15 @@ namespace GrannyCoop
         }
         public bool RemoteHiding(byte id) => RemoteSpot(id) != None;
 
+        /// <summary>v0.19.0: the view a hidden player sees from their spot
+        /// (for the spectator camera), or null.</summary>
+        public Transform RemoteView(byte id)
+        {
+            byte spot = RemoteSpot(id);
+            if (spot == None || spot >= _spots.Count) return null;
+            return _spots[spot].View;
+        }
+
         /// <summary>A player left the session: its spot is free again.</summary>
         public void Forget(byte id) { if (_remote.Remove(id)) _dirty = true; }
 
@@ -97,23 +107,29 @@ namespace GrannyCoop
             try
             {
                 foreach (var b in UnityEngine.Object.FindObjectsByType<bedButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "bed1", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "bed1", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam), View = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<bedButton2>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "bed2", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "bed2", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam), View = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<bedButton3>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "bed3", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "bed3", Script = x, Hiding = () => x.PlayerHiding, BedCam = CamOf(x.underBedCam), View = CamOf(x.underBedCam) }); AddViews(x.underBed, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<coffinButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "coffin", Script = x, Hiding = () => x.PlayerHiding, Lid = x.coffinLock, LidClosedX = x.lockRotXUpp, LidOpenX = x.lockRotXNer }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "coffin", Script = x, Hiding = () => x.PlayerHiding, Lid = x.coffinLock, LidClosedX = x.lockRotXUpp, LidOpenX = x.lockRotXNer, View = CamOf(x.underBedCam) }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<coffinButtonBackyard>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "coffinBY", Script = x, Hiding = () => x.PlayerHiding, Lid = x.coffinLock, LidClosedX = x.lockRotXUpp, LidOpenX = x.lockRotXNer }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "coffinBY", Script = x, Hiding = () => x.PlayerHiding, Lid = x.coffinLock, LidClosedX = x.lockRotXUpp, LidOpenX = x.lockRotXNer, View = CamOf(x.underBedCam) }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<insideCarButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "car", Script = x, Hiding = () => x.PlayerHiding }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "car", Script = x, Hiding = () => x.PlayerHiding, View = CamOf(x.underBedCam) }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
                 var sb = new System.Text.StringBuilder();
                 foreach (var s in _spots) sb.Append(' ').Append(s.Name).Append(s.Lid != null ? "(lid)" : "");
                 LoggerUtil.Log("COOP hide: " + _spots.Count + " spots:" + sb);
                 foreach (var s in _spots)
-                    if (s.BedCam != null)
-                        LoggerUtil.Log("COOP hide: " + s.Name + " under-bed eye " + s.BedCam.position + " looking " + s.BedCam.forward);
+                {
+                    if (s.View == null) continue;
+                    string ahead = "-";
+                    try { if (Physics.Raycast(s.View.position, s.View.forward, out var hit, 50f)) ahead = hit.distance.ToString("F2") + " " + hit.collider.name; } catch { }
+                    LoggerUtil.Log("COOP hide: " + s.Name + " view '" + s.View.name + "' at " + s.View.position + " looking " + s.View.forward +
+                                   " active=" + s.View.gameObject.activeSelf +
+                                   " ahead=" + ahead);
+                }
             }
             catch (Exception e) { LoggerUtil.Log("COOP hide: bind FAILED: " + e.GetType().Name + ": " + e.Message); }
         }

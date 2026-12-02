@@ -36,7 +36,8 @@ namespace GrannyCoop
         // v5 (0.18.0): up to three players. Every datagram carries the sender's
         // player id (host 0, guests 1 and 2) after the sequence number; the host
         // forwards a guest's messages to the other guest unchanged.
-        public const byte Version = 5;
+        // v6 (0.19.0): Granny carries her animation clip and whom she chases.
+        public const byte Version = 6;
         public const int MaxPlayers = 3;
         public const int MaxDatagram = 1024;
 
@@ -46,6 +47,7 @@ namespace GrannyCoop
         public const byte FlagPlayerCrouch = 1 << 2;
         public const byte FlagPlayerLantern = 1 << 3;    // v0.12.0: holds the lantern
         public const byte FlagPlayerFlashlight = 1 << 4; // v0.12.0: holds the flashlight
+        public const byte FlagPlayerDown = 1 << 5;       // v0.19.0: fell badly, getting up
 
         // Granny flags
         public const byte FlagGrannyValid = 1 << 0;

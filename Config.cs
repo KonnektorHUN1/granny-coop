@@ -27,7 +27,10 @@ namespace GrannyCoop
         public bool Spectate;   // QA: force the spectator view without dying
         public bool CatchTest;  // QA: teleport onto Granny so she catches us
         public bool PauseTest;
-        public bool WellTest;   // QA (v0.17.2): the host simulates 4 s of cranking 40 s after the well binds
+        public bool WellTest;
+        public bool GrannyHitTest;
+        public bool ExtrasTest;
+        public bool BodyTest;        // QA (v0.19.0): fall at 45 s, climb out of the window at 60 s      // QA (v0.19.0): elevator, tile, cogwheels, trap, dart on this end   // QA (v0.19.0): 100 s into the scene, this end's Granny is hit by the shotgun   // QA (v0.17.2): the host simulates 4 s of cranking 40 s after the well binds
         public bool ItemDump;
         public bool Lure;
         public bool UiDump;
@@ -103,6 +106,9 @@ namespace GrannyCoop
                 else if (a == "coop-catchtest") cfg.CatchTest = true;
                 else if (a == "coop-pausetest") cfg.PauseTest = true;
                 else if (a == "coop-welltest") cfg.WellTest = true;
+                else if (a == "coop-grannyhit") cfg.GrannyHitTest = true;
+                else if (a == "coop-extrastest") cfg.ExtrasTest = true;
+                else if (a == "coop-bodytest") cfg.BodyTest = true;
                 else if (a == "coop-itemdump") cfg.ItemDump = true;
                 else if (a == "coop-lure") cfg.Lure = true;
                 else if (a == "coop-uidump") cfg.UiDump = true;

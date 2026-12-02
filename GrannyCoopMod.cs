@@ -5,7 +5,7 @@ using MelonLoader;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.18.0", "coop-anything")]
+[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.19.0", "coop-anything")]
 [assembly: MelonGame("DVloper", "Granny")]
 
 namespace GrannyCoop
@@ -56,7 +56,8 @@ namespace GrannyCoop
         private readonly SpectatorLabel _endLabel = new SpectatorLabel();
         private string _prevScene;
         private GUIStyle _guiBig, _guiSmall;
-        private bool _lightQaDone;
+        private bool _lightQaDone, _ghDone;
+        private int _btStep;
         private bool _grannyFreed;
         private float _sceneClock;
         private float _lureAccum;
@@ -139,6 +140,16 @@ namespace GrannyCoop
             _cfg = CoopConfig.Load();
             DeathHold.Install();
             EscapeSync.Install();
+            GrannySync.Install();
+            GrannySync.Granny = () => _granny.Native;
+            WorldExtras.Install();
+            WorldExtras.Granny = () => _granny.Native;
+            PlayerEvents.Install();
+            RemoteAvatar.LocalColliders = () =>
+            {
+                var pl = FindRoot("Player");
+                try { return pl != null ? pl.GetComponentsInChildren<Collider>(true) : null; } catch { return null; }
+            };
             DeathHold.PeerDead = () => AllOthersDead();
             DeathHold.BeforeRelease = () => _arb.RestoreHostTags();
             _doors.DoorTest = _cfg.DoorTest;
@@ -146,7 +157,7 @@ namespace GrannyCoop
             _items.PlaceTest = _cfg.PlaceTest;
             _items.ItemProbe = _cfg.ItemProbe;
             _probe.DropVis = _cfg.DropVis;
-            LoggerUtil.Log($"COOP initialised v0.18.0 role={_cfg.Role} name='{_cfg.PlayerName}' " +
+            LoggerUtil.Log($"COOP initialised v0.19.0 role={_cfg.Role} name='{_cfg.PlayerName}' " +
                            $"addr={_cfg.Address}:{_cfg.Port} autoplay={_cfg.AutoPlay} probe={_cfg.Probe} " +
                            $"doortest={_cfg.DoorTest} itemtest={_cfg.ItemTest} placetest={_cfg.PlaceTest} iprobe={_cfg.ItemProbe} " +
                            $"dropvis={_cfg.DropVis} " +
@@ -178,6 +189,7 @@ namespace GrannyCoop
                 }
             };
             _items.AvatarOf = AvatarFor;
+            _catch.HiddenView = id => _hide.RemoteView(id);
             _items.Avatars = () => _avatars.Values;
             EscapeSync.Mates = () =>
             {
@@ -209,6 +221,12 @@ namespace GrannyCoop
             _world.OnHide = (from, spot) => _hide.OnMessage(from, spot);
             _world.OnRevive = (from, target) => { if (_net != null && target == _net.LocalId) Revive(); };
             _world.OnEscape = (from, kind) => EscapeSync.OnMessage(kind, NameOf(from), FindRoot("Player"));
+            _world.OnGrannyHit = (from, kind) => GrannySync.OnHit(from, kind);
+            _world.OnWindow = (from, dir) =>
+            {
+                if (_net == null || !_net.Others.Contains(from)) return;
+                if (PlayerEvents.WindowPath(dir, out var a, out var b)) AvatarFor(from).Climb(a, b);
+            };
             EscapeSync.LocalPos = () => { var pl = FindRoot("Player"); return pl != null && pl.activeSelf ? (Vector3?)pl.transform.position : null; };
 
             if (_cfg.Role == CoopRole.Off)
@@ -240,6 +258,15 @@ namespace GrannyCoop
                 }
                 else _label.Hide();
                 if (_net != null) _items.LocalId = _net.LocalId;
+                GrannySync.Connected = conn && _scene == "Scene";
+                GrannySync.IsGuest = _cfg.Role == CoopRole.Join;
+                GrannySync.Send = _net != null ? (Func<byte[], bool>)_net.SendWorld : (_ => false);
+                WorldExtras.Connected = GrannySync.Connected;
+                WorldExtras.IsHost = _cfg.Role == CoopRole.Host;
+                WorldExtras.InScene = _scene == "Scene" && _world.Ready;
+                WorldExtras.Send = GrannySync.Send;
+                PlayerEvents.Send = GrannySync.Send;
+                PlayerEvents.Connected = GrannySync.Connected;
             }
             foreach (var a in _avatars.Values) a.Tick(UnityEngine.Time.unscaledDeltaTime, _scene == "Scene");
             _lobby?.Tick(_scene, UnityEngine.Time.unscaledDeltaTime);
@@ -284,6 +311,17 @@ namespace GrannyCoop
                 }
             }
             if (_net != null && _cfg.PauseTest) PauseTestTick();
+            if (_net != null && _cfg.BodyTest && _scene == "Scene" && _net.Connected)
+            {
+                if (_btStep == 0 && _sceneClock > 45f) { _btStep = 1; LoggerUtil.Log("COOP body QA: falling"); PlayerEvents.DownUntil = UnityEngine.Time.unscaledTime + PlayerEvents.DownSec; }
+                if (_btStep == 1 && _sceneClock > 60f) { _btStep = 2; LoggerUtil.Log("COOP body QA: window"); _net.SendWorld(new byte[] { PlayerEvents.KWindow, PlayerEvents.Out }); }
+            }
+            if (_net != null && _cfg.GrannyHitTest && !_ghDone && _scene == "Scene" && _sceneClock > 100f && _granny.HasGranny)
+            {
+                _ghDone = true;
+                LoggerUtil.Log("COOP granny QA: shooting Granny here");
+                try { _granny.Native.grannyHitByGun(); } catch (Exception e) { LoggerUtil.Log("COOP granny QA FAILED: " + e.Message); }
+            }
             if (_net != null && _cfg.AvatarCam && _scene == "Scene") FirstOther?.QaCamTick();
             if (_net != null && _cfg.WalkSide && _lightQaDone && _cfg.Role == CoopRole.Host && _scene == "Scene") WalkSideTick(UnityEngine.Time.unscaledDeltaTime);
 
@@ -464,6 +502,8 @@ namespace GrannyCoop
                     if (_hideQaOn && !_hideQaOff && _sceneClock > (_cfg.BedTest ? 75f : 50f) && spot >= 0) { _hideQaOff = true; _hide.QaHide(spot, false); }
                 }
                 _items.Tick(UnityEngine.Time.unscaledDeltaTime, player, _cfg.Role, _net.SendItem);
+                WorldExtras.Tick();
+                if (_cfg.ExtrasTest) WorldExtras.QaTick(_sceneClock, player != null ? player.transform : null);
             }
 
             if (_cfg != null && _cfg.AutoPlay) AutoPlayTick();
@@ -721,6 +761,12 @@ namespace GrannyCoop
                 _well.LateTick(UnityEngine.Time.unscaledDeltaTime, _cfg.Role, _net.Connected, _net.SendWorld);
             _lobby?.TickRules(UnityEngine.Time.unscaledTime);
             _catch.ApplyLate();
+            if (_net != null && _scene == "Scene" && _granny.HasGranny)
+            {
+                GrannySync.ApplyGuest(_granny.Native);
+                WorldExtras.LateTick(UnityEngine.Time.unscaledDeltaTime);
+                GrannySync.TickMusic(_granny.Native, _net.LocalId, _net.Connected);
+            }
 
             // Host, after every Update: EnemyEye rewrites seePlayer from the
             // host's body each Update, so the guest's sight is applied here,
@@ -772,6 +818,8 @@ namespace GrannyCoop
             _sawPlayerActive = false;
             DestroyAvatars();
             _granny.Reset();
+            GrannySync.Reset();
+            WorldExtras.Reset();
             _arb.Reset();
             _lightSrc.Reset();
             _wprobe.Reset();
@@ -894,6 +942,7 @@ namespace GrannyCoop
             }
 
             if (FindRoot("PlayerInBed") != null) flags |= Protocol.FlagPlayerInBed;
+            if (PlayerEvents.Down) flags |= Protocol.FlagPlayerDown;
             if (_lightSrc.Local == LightSourceSync.Lantern) flags |= Protocol.FlagPlayerLantern;
             else if (_lightSrc.Local == LightSourceSync.Flashlight) flags |= Protocol.FlagPlayerFlashlight;
 
@@ -938,7 +987,19 @@ namespace GrannyCoop
                 }
                 catch (Exception) { }
 
-                if (_net.SendGranny(flags, p.x, p.y, p.z, _granny.Yaw)) _grannySent++;
+                // v0.19.0: her clip, and whom she is after (hunt music for that player only).
+                byte chased = GrannySync.NobodyChased;
+                string clip = "";
+                try
+                {
+                    var ai = _granny.Native;
+                    clip = GrannySync.PlayingClip(ai);
+                    if (ai.huntPlayer || ai.seePlayer || ai.grannyIsFollow)
+                        chased = _arb.FocusGuest ? _arb.FocusId : (_catch.LocalCaught ? GrannySync.NobodyChased : CoopNet.HostId);
+                }
+                catch (Exception) { }
+                GrannySync.SetChased(chased);
+                if (_net.SendGranny(flags, p.x, p.y, p.z, _granny.Yaw, clip, chased)) _grannySent++;
             }
             else
             {
@@ -1006,6 +1067,8 @@ namespace GrannyCoop
                     var gflags = r.Byte();
                     float gx = r.Float(), gy = r.Float(), gz = r.Float(), gyaw = r.Float();
                     _granny.SetTarget(gflags, gx, gy, gz, gyaw);
+                    GrannySync.SetHostClip(r.Str());
+                    GrannySync.SetChased(r.Byte());
                     _grannyRecv++;
                     break;
                 }
@@ -1167,7 +1230,7 @@ namespace GrannyCoop
                                " ih=" + _items.StateFingerprint() +
                                (_cfg.Role == CoopRole.Host ? " " + _arb.Status() : "") +
                                " " + DeathHold.Status() + " " + _lobby?.Status() +
-                               " " + _world.Status() + " wfp=" + _world.Fingerprint() + " " + _hide.Status() + " " + _drops.Status() + " " + _well.Status());
+                               " " + _world.Status() + " wfp=" + _world.Fingerprint() + " " + _hide.Status() + " " + _drops.Status() + " " + _well.Status() + " " + GrannySync.Status() + " " + WorldExtras.Status());
             if (_cfg != null && _cfg.ItemDump && _net != null)
                 LoggerUtil.Log("COOP itemdump " + _items.FullDump());
         }

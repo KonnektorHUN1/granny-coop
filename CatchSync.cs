@@ -154,6 +154,44 @@ namespace GrannyCoop
 
         private RemoteAvatar _specAvatar;
 
+        /// <summary>v0.19.0: the hiding view of a hidden player (HideSync), so the
+        /// spectator sees what they see instead of a figure outside the bed.</summary>
+        public Func<byte, Transform> HiddenView;
+
+        // v0.19.0: the house's lights fade with the distance to one camera
+        // (LightCullerWithFade_CustomCamera.targetCamera, the player's camera).
+        // A spectator camera far from the dead body left the rest of the house
+        // black (owner report: "the whole map black sometimes, upstairs").
+        private readonly List<KeyValuePair<LightCullerWithFade_CustomCamera, Camera>> _culls =
+            new List<KeyValuePair<LightCullerWithFade_CustomCamera, Camera>>();
+        private Camera _cullCam;
+        private Transform _hvLogged;
+
+        private void RetargetLights(Camera cam)
+        {
+            if (cam == null || cam == _cullCam) return;
+            RestoreLights();
+            _cullCam = cam;
+            try
+            {
+                foreach (var c in UnityEngine.Object.FindObjectsByType<LightCullerWithFade_CustomCamera>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (c == null) continue;
+                    _culls.Add(new KeyValuePair<LightCullerWithFade_CustomCamera, Camera>(c, c.targetCamera));
+                    c.targetCamera = cam;
+                }
+                LoggerUtil.Log("COOP spectate: " + _culls.Count + " light cullers follow the spectator camera");
+            }
+            catch (Exception e) { LoggerUtil.Log("COOP spectate: light retarget FAILED: " + e.Message); }
+        }
+
+        private void RestoreLights()
+        {
+            foreach (var kv in _culls) { try { if (kv.Key != null) kv.Key.targetCamera = kv.Value; } catch { } }
+            _culls.Clear();
+            _cullCam = null;
+        }
+
         /// <summary>v0.18.0: the living teammate to watch. Keeps the current one
         /// while it is alive; otherwise the first living one that has a pose.</summary>
         private RemoteAvatar PickSpectate(IReadOnlyDictionary<byte, RemoteAvatar> avatars)
@@ -645,6 +683,22 @@ namespace GrannyCoop
 
             var cam = EnsureCam();
             if (cam == null) return;
+            RetargetLights(cam);
+
+            // v0.19.0: a hidden teammate: their hiding view.
+            Transform hv = null;
+            try { hv = HiddenView?.Invoke(_specId); } catch { }
+            if (hv != null)
+            {
+                if (_hvLogged != hv) { _hvLogged = hv; LoggerUtil.Log("COOP spectate: hidden view '" + hv.name + "' at " + hv.position + " with cam '" + _camName + "' near=" + cam.nearClipPlane + " mask=0x" + cam.cullingMask.ToString("X")); }
+                try
+                {
+                    _pos = hv.position; _posKnown = true;
+                    _applyPos = hv.position; _applyRot = hv.rotation; _apply = true;
+                }
+                catch { }
+                return;
+            }
 
             // The remote state is the body pivot; a first-person view sits at
             // the other player's eye height. Snap on a teleport (bed, car,
@@ -799,6 +853,7 @@ namespace GrannyCoop
             _posKnown = false;
             _logAccum = 0f;
             RestoreDeathOverlay();
+            RestoreLights();
 
             if (remote != null && remote.FirstPersonHidden) remote.FirstPersonHidden = false;
 

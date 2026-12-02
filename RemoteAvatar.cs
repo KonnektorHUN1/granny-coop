@@ -1,4 +1,6 @@
-﻿using UnityEngine;
+﻿using System;
+using UnityEngine;
+using Object = UnityEngine.Object;
 
 namespace GrannyCoop
 {
@@ -116,6 +118,11 @@ namespace GrannyCoop
         /// <summary>True while the peer reports itself dead. The body is with
         /// Granny (or in the bed), so the standing avatar is hidden until the
         /// peer announces it is alive again. Set by CatchSync.</summary>
+        /// <summary>v0.19.0: colliders a ragdoll must not touch (the local player).</summary>
+        public static Func<Collider[]> LocalColliders;
+        private bool _ragTried;
+        private float _ragAt;
+
         public bool RemoteDead
         {
             get => _remoteDead;
@@ -123,6 +130,7 @@ namespace GrannyCoop
             {
                 if (value == _remoteDead) return;
                 _remoteDead = value;
+                if (!value) { try { _rig?.EndRagdoll(); } catch { } _ragTried = false; }
                 if (value) { _deadAt = Target - Vector3.up * FeetDrop; _deadYaw = TargetYaw; }
                 LoggerUtil.Log(value
                     ? "COOP avatar" + Id + ": the peer is dead, lying at " + _deadAt
@@ -142,6 +150,9 @@ namespace GrannyCoop
             LightKnown = true;
             HasTarget = (flags & Protocol.FlagPlayerValid) != 0;
             TargetCrouch = (flags & Protocol.FlagPlayerCrouch) != 0;
+            bool down = (flags & Protocol.FlagPlayerDown) != 0;
+            if (down && !TargetDown && Time.unscaledTime - _downStart > PlayerEvents.DownSec) _downStart = Time.unscaledTime;
+            TargetDown = down;
             Target = new Vector3(x, y, z);
             TargetYaw = yaw;
             TargetPitch = pitch;
@@ -153,7 +164,8 @@ namespace GrannyCoop
         {
             // v0.16.2: a dead peer lies where it fell (the game has no player
             // model; its ragdoll is colliders, a camera and a screen overlay).
-            bool visible = (HasTarget || RemoteDead || _prone) && remoteInGameplayScene && !FirstPersonHidden && !RemoteHidden;
+            bool climbing = Time.unscaledTime - _climbStart < ClimbSec;
+            bool visible = (HasTarget || RemoteDead || _prone || climbing) && remoteInGameplayScene && !FirstPersonHidden && !RemoteHidden;
             if (!visible)
             {
                 if (_root != null) _root.SetActive(false);
@@ -181,6 +193,29 @@ namespace GrannyCoop
             }
             if (RemoteDead)
             {
+                // v0.19.0: falls as a ragdoll, frozen after a few seconds.
+                if (_rig != null && !_ragTried)
+                {
+                    _ragTried = true;
+                    try
+                    {
+                        var push = Quaternion.Euler(0f, _deadYaw, 0f) * new Vector3(0f, 0.5f, -2f);
+                        _rig.StartRagdoll(push, LocalColliders?.Invoke());
+                        _ragAt = Time.unscaledTime;
+                        LoggerUtil.Log("COOP avatar" + Id + ": ragdoll");
+                    }
+                    catch (Exception e) { LoggerUtil.Log("COOP avatar" + Id + ": ragdoll FAILED: " + e.Message); try { _rig.EndRagdoll(); } catch { } }
+                }
+                if (_rig != null && _rig.Ragdolled)
+                {
+                    if (!_rig.RagdollFrozen && Time.unscaledTime - _ragAt > 4f)
+                    {
+                        _rig.FreezeRagdoll();
+                        LoggerUtil.Log("COOP avatar" + Id + ": ragdoll frozen");
+                    }
+                    _speed = 0f;
+                    return;   // physics has the body
+                }
                 float k = 1f - Mathf.Exp(-6f * dt);
                 var lie = Quaternion.Euler(0f, _deadYaw, 0f) * Quaternion.Euler(90f, 0f, 0f);
                 _root.transform.position = Vector3.Lerp(_root.transform.position, _deadAt + Vector3.up * (0.15f * HumanRig.Scale), k);
@@ -201,13 +236,42 @@ namespace GrannyCoop
                 ApplyHeight();
             }
 
-            float t = 1f - Mathf.Exp(-14f * dt);
-            var p = _root.transform.position;
-            p = Vector3.Lerp(p, Target + Vector3.up * (_height * 0.5f - FeetDrop), t);
-            _root.transform.position = p;
+            // v0.19.0: climbing through the window (the game moves the player in
+            // one step; the figure climbs from the inside point to the outside one).
+            if (climbing && _rig != null)
+            {
+                float u = Mathf.Clamp01((Time.unscaledTime - _climbStart) / ClimbSec);
+                float s = u * u * (3f - 2f * u);
+                var flat = _climbTo - _climbFrom; flat.y = 0f;
+                var face = flat.sqrMagnitude > 1e-4f ? Quaternion.LookRotation(flat) : _root.transform.rotation;
+                var at = Vector3.Lerp(_climbFrom, _climbTo, s) + Vector3.up * (Mathf.Sin(u * Mathf.PI) * 1.2f);
+                if (!Mathf.Approximately(_height, CrouchHeight)) { _height = CrouchHeight; ApplyHeight(); }
+                _root.transform.SetPositionAndRotation(at, face * Quaternion.Euler(Mathf.Sin(u * Mathf.PI) * 35f, 0f, 0f));
+                _rig.Pose(dt, 1.2f, 1f, 30f, false, false);
+                _lastPos = _root.transform.position;
+                _speed = 0f;
+                return;
+            }
 
+            float t = 1f - Mathf.Exp(-14f * dt);
             var q = Quaternion.Euler(0f, TargetYaw, 0f);
-            _root.transform.rotation = Quaternion.Slerp(_root.transform.rotation, q, t);
+
+            // v0.19.0: a bad landing: falls on its back, then gets up.
+            float downFor = Time.unscaledTime - _downStart;
+            float tilt = 0f, downCrouch = -1f;
+            if (downFor < PlayerEvents.DownSec)
+            {
+                if (downFor < 0.3f) tilt = Mathf.Lerp(0f, 80f, downFor / 0.3f);
+                else if (downFor < 1.3f) tilt = 80f;
+                else { float g = Mathf.Clamp01((downFor - 1.3f) / 1.4f); g = g * g * (3f - 2f * g); tilt = Mathf.Lerp(80f, 0f, g); }
+                downCrouch = downFor < 1.3f ? 0.6f : Mathf.Lerp(1f, 0f, Mathf.Clamp01((downFor - 1.3f) / 1.6f));
+            }
+            var lean = q * Quaternion.Euler(-tilt, 0f, 0f);
+            var feet = Target - Vector3.up * FeetDrop;
+            var p = _root.transform.position;
+            p = Vector3.Lerp(p, feet + lean * (Vector3.up * (_height * 0.5f)), t);
+            _root.transform.position = p;
+            _root.transform.rotation = tilt > 0.01f ? lean : Quaternion.Slerp(_root.transform.rotation, q, t);
 
             // Walk speed from the smoothed motion of the root (not the raw
             // network target, which arrives in steps). Signed along the facing
@@ -223,6 +287,7 @@ namespace GrannyCoop
             if (_rig != null)
             {
                 float crouch = Mathf.InverseLerp(StandHeight, CrouchHeight, _height);
+                if (downCrouch >= 0f) crouch = Mathf.Max(crouch, downCrouch);
                 _rig.Pose(dt, _speed, crouch, TargetPitch, _held != null, _light != null);
                 // The anchors follow the posed hands; their rotation stays the
                 // peer's facing (and pitch for a flashlight), as before.
@@ -238,6 +303,20 @@ namespace GrannyCoop
 
         private Vector3 _deadAt;
         private float _deadYaw;
+
+        // v0.19.0: fall / get up, and the window climb.
+        public bool TargetDown { get; private set; }
+        private float _downStart = -99f;
+        private const float ClimbSec = 1.6f;
+        private float _climbStart = -99f;
+        private Vector3 _climbFrom, _climbTo;
+
+        public void Climb(Vector3 from, Vector3 to)
+        {
+            _climbFrom = from; _climbTo = to;
+            _climbStart = Time.unscaledTime;
+            LoggerUtil.Log("COOP avatar" + Id + ": climbs through the window " + from + " -> " + to);
+        }
         private bool _deadLook;
 
         private Vector3 _lastPos;
@@ -556,6 +635,7 @@ namespace GrannyCoop
             HasTarget = false;
             _height = StandHeight;
             LightShown = 255;
+            _ragTried = false;
         }
     }
 }

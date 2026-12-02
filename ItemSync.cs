@@ -538,7 +538,15 @@ namespace GrannyCoop
                 }
                 var holder = AvatarOfOwner(owner);
                 ClearOnAvatars(e.Name, holder);
-                if (holder != null) holder.SetHeldItem(src, e.Name);
+                // v0.19.0 (owner report: a loaded crossbow showed only the dart):
+                // loading picks up the dart/ammo, which set the hand to it. A
+                // player who has a weapon keeps showing the weapon.
+                var weapon = IsWeapon(e.Name) ? null : WeaponHeldBy(owner, e);
+                if (holder != null)
+                {
+                    if (weapon != null) holder.SetHeldItem(SourceOf(weapon), weapon.Name);
+                    else holder.SetHeldItem(src, e.Name);
+                }
                 try { if (WorldManaged && world != null) world.gameObject.SetActive(false); }
                 catch (Exception ex) { LoggerUtil.Log("COOP items: world FAILED on " + e.Name + ": " + ex.GetType().Name + ": " + ex.Message); }
             }
@@ -553,6 +561,29 @@ namespace GrannyCoop
         private Transform WorldOf(Entry e)
         {
             return e.World;
+        }
+
+        private static bool IsWeapon(string name) =>
+            string.Equals(name, "armborst", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(name, "oldShotgun", StringComparison.OrdinalIgnoreCase);
+
+        private Entry WeaponHeldBy(byte owner, Entry except)
+        {
+            if (owner == OwnerNone) return null;
+            foreach (var x in _items) if (x != except && x.Owner == owner && IsWeapon(x.Name)) return x;
+            return null;
+        }
+
+        /// <summary>The object an avatar's copy of this item is made from.</summary>
+        private GameObject SourceOf(Entry e)
+        {
+            var world = WorldOf(e);
+            GameObject src = world != null ? world.gameObject : null;
+            if (src == null || !WorldManaged)
+            {
+                try { var pf = e.Tr != null ? e.Tr.GetValue(_inv) as Transform : null; if (pf != null && src == null) src = pf.gameObject; } catch { }
+            }
+            return src;
         }
 
         // ---- world object discovery (v0.8.1) --------------------------------
