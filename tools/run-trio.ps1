@@ -1,5 +1,5 @@
 param([string]$Out = "D:\CoopAnything\Granny\runs\trio", [int]$Seconds = 150,
-      [string[]]$HostArgs = @("--coop-lighttest"), [string[]]$G1Args = @(), [string[]]$G2Args = @("--coop-testmove"), [switch]$Normal, [int]$KillG2At = 0)
+      [string[]]$HostArgs = @("--coop-lighttest"), [string[]]$G1Args = @(), [string[]]$G2Args = @("--coop-testmove"), [switch]$Normal, [int]$KillG2At = 0, [int[]]$ShotAt = @(60, 75, 90, 110, 130))
 $ErrorActionPreference = "Stop"
 $A = "D:\CoopAnything\Granny\test\A"; $B = "D:\CoopAnything\Granny\test\B"; $C = "D:\CoopAnything\Granny\test\C"
 $dll = "D:\CoopAnything\Granny\src\bin\Release\GrannyCoop.dll"
@@ -65,7 +65,7 @@ $g2 = Start-Process (Join-Path $C "Granny.exe") -WorkingDirectory $C -PassThru `
 "host $($h.Id) g1 $($g1.Id) g2 $($g2.Id)"
 try {
     $t0 = Get-Date
-    $shotAt = @(60, 75, 90, 110, 130)
+    $shotAt = $ShotAt
     $i = 0
     while (((Get-Date) - $t0).TotalSeconds -lt $Seconds) {
         Start-Sleep -Seconds 1

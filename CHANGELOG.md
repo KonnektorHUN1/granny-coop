@@ -2,6 +2,7 @@
 
 Newest first. Versions before 0.9 are the upstream mod's.
 
+- v0.19.1: Slendrina's mother crawling out from behind the bookshelf (and her teleport trigger) happens for every player; the key she drops is one key for everyone (picked up = gone for all, no duplicate, a dropped key is visible to all); dropped items and darts copy the right model
 - v0.19.0 (MAJOR): Granny's animation comes from the host (no more walking in place / T-pose); shotgun, crossbow, pepper spray, car and freeze-trap hits on Granny happen in every game; only the chased player hears the hunt music; Granny's bear traps, the elevator, the playhouse cogwheels, the steel door, the remote-control lock, crossbow darts and both spiders are synced; a loaded crossbow/shotgun shows in the hand and stays loaded when passed on; spectating a hidden player shows their hiding view, and the house lights follow the spectator camera; a quick drop + pick-up no longer leaves a copy; player models ragdoll when killed (frozen after 4 s), fall and get up after a bad landing, and climb through the window
 - v0.18.0: up to 3 players (host + 2 guests); the host relays each guest's state to the other; Granny picks the nearest player she can see; the day ends when all are caught; a dead player can click to watch the other living teammate; escape needs every living player at the exit. Protocol v5: 0.17.x and 0.18 can't play together
 - v0.17.2: pause menu works again while connected (Resume / Main Menu were stuck); the well winch can be cranked again and the rope moves for both players

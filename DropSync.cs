@@ -20,6 +20,7 @@ namespace GrannyCoop
     {
         public const byte KSpawn = 7, KMove = 8, KDespawn = 9, KList = 11;
 
+        public static string[] Tags => ItemTags;
         private static readonly string[] ItemTags =
         {
             "wrench", "woodenstick", "wheelcrank", "weaponkey", "vas2", "vas", "topplock", "teddy",
@@ -84,6 +85,9 @@ namespace GrannyCoop
 
         private GameObject Tpl(string tag, string name)
         {
+            // v0.19.1: the item's own model by name (darts), or a shared scene item's.
+            var shared = WorldExtras.TemplateFor(tag, name);
+            if (shared != null) return shared;
             var live = Template(tag, name);
             if (live != null) return live;
             return _tpl.TryGetValue(tag ?? "", out var t) ? t : null;
@@ -211,7 +215,8 @@ namespace GrannyCoop
                     try { tg = i.Go.tag; } catch { }
                     i.Tag = tg; i.Name = i.Go.name;
                     if (send(PoseBody(KSpawn, i.Id, tg, i.Go.name, t))) Announced++;
-                    LoggerUtil.Log("COOP drops: local drop " + i.Go.name + " (" + tg + ") at " + t.position + " id=" + i.Id.ToString("X"));
+                    string pth = ""; try { for (var x = t; x != null; x = x.parent) pth = "/" + x.name + pth; } catch { }
+                    LoggerUtil.Log("COOP drops: local drop " + i.Go.name + " (" + tg + ") at " + t.position + " id=" + i.Id.ToString("X") + " path=" + pth);
                 }
             }
             foreach (var i in gone)
@@ -377,14 +382,27 @@ namespace GrannyCoop
                     go.transform.SetParent(null, true);
                     go.transform.localScale = tpl.transform.lossyScale;
                     go.SetActive(true);
+                    // v0.19.1 (owner report: a dropped key was invisible for the
+                    // other player): the model copied may have its mesh switched
+                    // off or on a hidden child; show every mesh of the copy.
+                    foreach (var r in go.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (r == null) continue;
+                        r.enabled = true;
+                        for (var t = r.transform; t != null && t != go.transform; t = t.parent)
+                            if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
+                    }
                     // Its pose comes from the dropper; local physics would drift.
                     foreach (var rb in go.GetComponentsInChildren<Rigidbody>(true)) { rb.isKinematic = true; }
+                    // v0.19.1: a copied dart must not hit Granny again here (the
+                    // shooter's hit is mirrored by GrannySync).
+                    foreach (var ah in go.GetComponentsInChildren<Il2Cpp.arrowHit>(true)) { try { ah.enabled = false; } catch { } }
                 }
                 catch (Exception e) { LoggerUtil.Log("COOP drops: copy FAILED for " + name + ": " + e.Message); return null; }
                 inst = new Inst { Id = id, Go = go, Mine = false, Announced = true, Tag = tag, Name = name };
                 _byId[id] = inst; _byPtr[go.Pointer] = inst;
                 Spawned++;
-                LoggerUtil.Log("COOP drops: peer dropped " + name + " (" + tag + ") at " + pos + ", copied '" + tpl.name + "'");
+                LoggerUtil.Log("COOP drops: peer dropped " + name + " (" + tag + ") at " + pos + ", copied '" + tpl.name + "', meshes shown " + go.GetComponentsInChildren<Renderer>(false).Length);
             }
             try { inst.Go.transform.SetPositionAndRotation(pos, rot); } catch { }
             inst.TargetPos = pos; inst.TargetRot = rot; inst.HasTarget = true;

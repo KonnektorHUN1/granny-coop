@@ -642,7 +642,7 @@ namespace GrannyCoop
             if (kind == EscapeSync.KEscape) { OnEscape?.Invoke(r.From, r.Byte()); return; }
             if (kind == GrannySync.KHit) { OnGrannyHit?.Invoke(r.From, r.Byte()); return; }
             if (kind == PlayerEvents.KWindow) { OnWindow?.Invoke(r.From, r.Byte()); return; }
-            if (kind >= WorldExtras.KCall && kind <= WorldExtras.KWeapon) { WorldExtras.OnMessage(kind, r); return; }
+            if (kind >= WorldExtras.KCall && kind <= WorldExtras.KShared && kind != PlayerEvents.KWindow) { WorldExtras.OnMessage(kind, r); return; }
             if (kind == EscapeSync.KProgress) { uint pm = r.Byte() | ((uint)r.Byte() << 8) | ((uint)r.Byte() << 16) | ((uint)r.Byte() << 24); EscapeSync.OnProgress(pm); return; }
             if ((kind >= DropSync.KSpawn && kind <= DropSync.KDespawn) || kind == DropSync.KList) { OnDrop?.Invoke(kind, r); return; }
             if (kind == WellSync.KPose || kind == WellSync.KReq) { OnWell?.Invoke(kind, r); return; }

@@ -9,7 +9,7 @@ import sys
 
 OWNER = sys.argv[1] if len(sys.argv) > 1 else "OWNER"
 REPO = "granny-coop"
-VERSION = "0.19.0"
+VERSION = "0.19.1"
 # Versions in PATCH_NOTES that have no GitHub release (and installer) yet.
 UNRELEASED = set()
 GAME_BUILD = "v1.3.5 (buildid 26572705)"
@@ -61,6 +61,8 @@ FEATURES = {
         ("World", "Playhouse window", "The little window opens for everyone once both cogwheels are in."),
         ("World", "Remote-control lock and steel door", "Unlocking them opens the door for every player, not just visually."),
         ("World", "Spiders", "The upstairs spider and the big cellar spider are where the host's are, for everyone."),
+        ("World", "Slendrina's mother behind the bookshelf", "She crawls out for every player, not only the one who set her off."),
+        ("Items", "The key from Slendrina's mother", "One key for everyone: picked up, it is gone for all, and dropped it shows for all."),
         ("Players", "Up to 3 players", "Host plus two guests: everyone sees everyone, Granny goes for the nearest player she sees, and the day ends when all three are caught. Tested with three game copies on one PC, not yet by three real players."),
         ("Death", "First-person spectating", "See through your teammate's eyes, with their held items in view."),
         ("Granny", "Granny finishes her kill", "The kill animation plays out before she goes after the other player."),
@@ -86,6 +88,16 @@ FEATURES = {
 # Newest first. (version, date, headline, [notes], [needs review], major). The first one is shown open.
 # The last two are optional: a blue "Needs review" list and a MAJOR UPDATE badge.
 PATCH_NOTES = [
+    ("0.19.1", "2026-12-10", "Slendrina's mother and her key", [
+        "Slendrina's mother crawling out from behind the bookshelf now happens for every player.",
+        "The key she drops is one key for everyone: when someone picks it up it is gone for all, it no longer shows up twice, and a dropped key is visible to everyone.",
+        "Dropped items and flying crossbow darts are copied with the right model (darts showed up as a syringe), and a dart is no longer shown twice.",
+        "Works with 0.19.0, but the new fixes only sync between players who both have 0.19.1.",
+    ], [
+        "Slendrina's mother crawling out from behind the bookshelf for every player.",
+        "Her key: picking it up, dropping it and picking it up again with two or three players.",
+        "Crossbow darts in flight looking right for the other players.",
+    ]),
     ("0.19.0", "2026-12-03", "Your playtest list, fixed", [
         "Granny looks the same for everyone: guests no longer see her walk in place or T-pose.",
         "Shooting her, spraying her, hitting her with the car or freezing her now counts in every player's game.",

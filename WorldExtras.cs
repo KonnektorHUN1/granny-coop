@@ -36,7 +36,7 @@ namespace GrannyCoop
     /// </summary>
     internal static class WorldExtras
     {
-        public const byte KCall = 32, KFlags = 33, KRemote = 34, KActors = 35, KTrap = 36, KTrapGone = 37, KDart = 38, KWeapon = 39;
+        public const byte KCall = 32, KFlags = 33, KRemote = 34, KActors = 35, KTrap = 36, KTrapGone = 37, KDart = 38, KWeapon = 39, KTrigger = 41, KShared = 42;
 
         public static Func<byte[], bool> Send = _ => false;
         public static bool Connected, IsHost, InScene;
@@ -128,12 +128,32 @@ namespace GrannyCoop
                 n++;
             }
             catch (Exception e) { LoggerUtil.Log("COOP extras: patch dropBearTrap FAILED: " + e.Message); }
+            // v0.19.1: scares that start when a player walks into a trigger
+            // (owner report: Slendrina's mother crawling out from behind the
+            // bookshelf was only seen by the player who set it off).
+            TK<momStartCrawl>();
+            TK<MomTeleport>();
+            var tpost = new HarmonyMethod(typeof(WorldExtras).GetMethod(nameof(TriggerPost), BindingFlags.NonPublic | BindingFlags.Static));
+            foreach (var k in _triggers)
+            {
+                try
+                {
+                    var t = typeof(Il2Cpp.EnemyAIGranny).Assembly.GetType("Il2Cpp." + k.Name);
+                    h.Patch(t.GetMethod("OnTriggerEnter", BindingFlags.Public | BindingFlags.Instance), postfix: tpost);
+                    n++;
+                }
+                catch (Exception e) { LoggerUtil.Log("COOP extras: patch " + k.Name + ".OnTriggerEnter FAILED: " + e.Message); }
+            }
             LoggerUtil.Log("COOP extras: patched " + n + " methods");
         }
 
         public static void Reset()
         {
             foreach (var k in _kinds) { k.Cached = new MonoBehaviour[0]; k.CachedAt = -99f; k.Last = new bool[0]; }
+            foreach (var k in _triggers) { k.Cached = new MonoBehaviour[0]; k.CachedAt = -99f; }
+            _shared.Clear(); _sharedPtr.Clear(); _sharedBound = false; _sharedBindAt = 0f;
+            foreach (var t in _sharedTpl.Values) { try { if (t != null) UnityEngine.Object.Destroy(t); } catch { } }
+            _sharedTpl.Clear(); _tplByName.Clear();
             _flagAt = 0f;
             _remote = null; _remoteSeen = false; _remoteUnlocked = false;
             _actors.Clear(); _actorsBound = false; _actorAt = 0f;
@@ -179,6 +199,248 @@ namespace GrannyCoop
                 }
             }
             catch (Exception e) { LoggerUtil.Log("COOP extras: call post FAILED: " + e.Message); }
+        }
+
+        // ---- 1c. shared scene items (v0.19.1) ------------------------------------------------
+        //
+        // The key Slendrina's mother drops (momCrawl.carve) is a hidden object that
+        // every game switches on by itself when she dies. It was taken for a fresh
+        // drop and copied to the others, so each game had two keys, and picking one
+        // up left the other lying (owner report). Now these are one shared item:
+        // DropSync leaves them alone, and when one is picked up (gone) in any game
+        // it goes in every game - also if that game only switches it on later.
+
+        private sealed class Shared { public GameObject Go; public bool WasActive; public bool PeerGone; public string Tag; public string Root; public bool Detached; public PropertyInfo Have; }
+        private static readonly List<Shared> _shared = new List<Shared>();
+        private static readonly HashSet<IntPtr> _sharedPtr = new HashSet<IntPtr>();
+        private static readonly Dictionary<string, GameObject> _sharedTpl = new Dictionary<string, GameObject>();
+        private static GameObject _sharedTplRoot;
+        private static bool _sharedBound;
+        private static float _sharedBindAt;
+
+        private static readonly Dictionary<string, GameObject> _tplByName = new Dictionary<string, GameObject>();
+        private static readonly HashSet<string> SharedRoots = new HashSet<string> { "OldMom_Crawl" };
+
+        private static void BindShared(float now)
+        {
+            if (_sharedBound || now < _sharedBindAt) return;
+            _sharedBindAt = now + 3f;
+            try
+            {
+                // Items hidden inside an event's own object at the start: each game
+                // switches its copy on when the event plays (the mother carries
+                // OldMom_Crawl/SpiderMomKeyParent/SpiderMomKeyHolder/SpiderKey).
+                // Not the house's other hidden item copies: those are the random
+                // item spots, which ItemSync's placement handles.
+                var tags = new HashSet<string>(DropSync.Tags);
+                var hidden = new List<GameObject>();
+                foreach (var t in UnityEngine.Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (t == null) continue;
+                    var g = t.gameObject;
+                    string tg; try { tg = g.tag; } catch { continue; }
+                    if (!tags.Contains(tg) || g.activeInHierarchy) continue;
+                    if (!SharedRoots.Contains(t.root.name)) continue;
+                    hidden.Add(g);
+                }
+                hidden = hidden.OrderBy(g => PathOf(g.transform), StringComparer.Ordinal).ToList();
+                if (_sharedTplRoot == null) { _sharedTplRoot = new GameObject("GrannyCoop_SharedTemplates"); _sharedTplRoot.SetActive(false); }
+                // The crossbow dart's model, for dropped/flying darts.
+                try
+                {
+                    var sa = UnityEngine.Object.FindObjectsByType<ShootArrow>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                    if (sa.Length > 0 && sa[0].arrow != null) _tplByName[sa[0].arrow.gameObject.name] = sa[0].arrow.gameObject;
+                }
+                catch { }
+                foreach (var key in hidden)
+                {
+                    string tag = ""; try { tag = key.tag; } catch { }
+                    var have = typeof(InventoryController).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                        .FirstOrDefault(p => p.PropertyType == typeof(bool) && string.Equals(p.Name, "have" + tag, StringComparison.OrdinalIgnoreCase));
+                    _shared.Add(new Shared { Go = key, WasActive = key.activeInHierarchy, Tag = tag, Root = key.transform.root.name, Have = have });
+                    foreach (var t in key.GetComponentsInChildren<Transform>(true)) _sharedPtr.Add(t.gameObject.Pointer);
+                    if (!string.IsNullOrEmpty(tag) && tag != "Untagged" && !_sharedTpl.ContainsKey(tag))
+                    {
+                        var c = UnityEngine.Object.Instantiate(key, _sharedTplRoot.transform);
+                        c.name = key.name;
+                        c.transform.localScale = key.transform.lossyScale;
+                        c.SetActive(true);   // under an inactive root: still hidden
+                        _sharedTpl[tag] = c;
+                        if (!_tplByName.ContainsKey(key.name)) _tplByName[key.name] = c;
+                    }
+                }
+                _sharedBound = true;
+                LoggerUtil.Log("COOP extras: shared items: " + string.Join(", ", _shared.Select(s => s.Go.name + "(" + s.Tag + ")")));
+            }
+            catch (Exception e) { LoggerUtil.Log("COOP extras: shared bind FAILED: " + e.Message); }
+        }
+
+        /// <summary>DropSync: one of the shared items (not a drop of ours).</summary>
+        public static bool IsShared(GameObject go)
+        {
+            if (go == null || _sharedPtr.Count == 0) return false;
+            try { return _sharedPtr.Contains(go.Pointer); } catch { return false; }
+        }
+
+        /// <summary>DropSync: a clean model to copy for a dropped item with this tag.</summary>
+        public static GameObject SharedTemplate(string tag)
+        {
+            if (string.IsNullOrEmpty(tag)) return null;
+            return _sharedTpl.TryGetValue(tag, out var t) && t != null ? t : null;
+        }
+
+        /// <summary>DropSync: the right model for a dropped item, by its name first
+        /// (a flying dart is "ShootArrowParent(Clone)"; copying any object with the
+        /// arrow tag gave a syringe), then by a shared item's tag.</summary>
+        public static GameObject TemplateFor(string tag, string name)
+        {
+            string b = name ?? "";
+            if (b.EndsWith("(Clone)")) b = b.Substring(0, b.Length - 7);
+            if (_tplByName.TryGetValue(b, out var byName) && byName != null) return byName;
+            return SharedTemplate(tag);
+        }
+
+        private static void TickShared()
+        {
+            for (int i = 0; i < _shared.Count; i++)
+            {
+                var s = _shared[i];
+                bool alive;
+                try { alive = s.Go != null && s.Go.activeInHierarchy; } catch { alive = false; }
+                if (alive && s.PeerGone)
+                {
+                    // Someone has it already; our game only now dropped its copy.
+                    try { UnityEngine.Object.Destroy(s.Go); } catch { }
+                    s.Go = null; s.WasActive = false;
+                    LoggerUtil.Log("COOP extras: shared item " + i + " appeared here but was already picked up, removed");
+                    continue;
+                }
+                if (alive)
+                {
+                    try { if (s.Go.transform.root.name != s.Root) s.Detached = true; } catch { }
+                }
+                // Gone here: picked up only if it had left the mother first, or our
+                // player now has it (not when she is removed with the key still on her).
+                bool picked = false;
+                if (s.WasActive && !alive && !s.PeerGone)
+                {
+                    picked = s.Detached;
+                    if (!picked && s.Have != null)
+                    {
+                        try
+                        {
+                            if (_inv == null) { var a = UnityEngine.Object.FindObjectsByType<InventoryController>(FindObjectsInactive.Include, FindObjectsSortMode.None); if (a.Length > 0) _inv = a[0]; }
+                            picked = _inv != null && (bool)s.Have.GetValue(_inv);
+                        }
+                        catch { }
+                    }
+                    if (!picked) LoggerUtil.Log("COOP extras: shared item " + i + " went away here without a pick-up (left alone)");
+                }
+                if (picked)
+                {
+                    s.PeerGone = true;
+                    Send(new byte[] { KShared, (byte)i, 0 });
+                    LoggerUtil.Log("COOP extras: shared item " + i + " (" + s.Tag + ") picked up here, telling the others");
+                }
+                s.WasActive = alive;
+            }
+        }
+
+        private static void OnShared(byte from, MsgReader r)
+        {
+            int i = r.Byte(), state = r.Byte();
+            if (i >= _shared.Count || state != 0) return;
+            var s = _shared[i];
+            if (s.PeerGone) return;
+            s.PeerGone = true;
+            bool alive;
+            try { alive = s.Go != null && s.Go.activeInHierarchy; } catch { alive = false; }
+            if (alive) { try { UnityEngine.Object.Destroy(s.Go); } catch { } s.Go = null; }
+            s.WasActive = false;
+            LoggerUtil.Log("COOP extras: player " + from + " picked up shared item " + i + " (" + s.Tag + ")" + (alive ? ", removed here" : ""));
+        }
+
+        // ---- 1b. trigger mirror (v0.19.1) ---------------------------------------------------
+        //
+        // When the local player walks into one of these triggers, the others run
+        // the same OnTriggerEnter with their own player's collider, so the scare
+        // plays in every game exactly as the game itself plays it.
+
+        private static readonly List<Kind> _triggers = new List<Kind>();
+        public static Func<Collider> LocalPlayerCollider = () => null;
+        public static Func<GameObject, bool> IsIndexed = _ => false;
+        public static Func<GameObject> LocalPlayer = () => null;
+
+        private static void TK<T>() where T : MonoBehaviour
+        {
+            _triggers.Add(new Kind
+            {
+                Name = typeof(T).Name,
+                Find = () =>
+                {
+                    var a = UnityEngine.Object.FindObjectsByType<T>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                    return a.Select(x => (MonoBehaviour)x).OrderBy(x => PathOf(x.transform), StringComparer.Ordinal).ToArray();
+                },
+            });
+        }
+
+        private static void TriggerPost(MonoBehaviour __instance, Collider other, MethodBase __originalMethod)
+        {
+            if (_mirroring || !Connected || __instance == null || other == null || __originalMethod == null) return;
+            try
+            {
+                // Only our own player walking in counts (not a dropped item, not Granny).
+                var me = LocalPlayer();
+                if (me == null || !other.transform.IsChildOf(me.transform)) return;
+                string tn = __originalMethod.DeclaringType.Name;
+                for (int ki = 0; ki < _triggers.Count; ki++)
+                {
+                    var k = _triggers[ki];
+                    if (k.Name != tn) continue;
+                    var inst = Instances(k);
+                    int ii = -1;
+                    for (int i = 0; i < inst.Length; i++) if (inst[i] != null && inst[i].Pointer == __instance.Pointer) { ii = i; break; }
+                    if (ii < 0) { k.CachedAt = -99f; inst = Instances(k); for (int i = 0; i < inst.Length; i++) if (inst[i] != null && inst[i].Pointer == __instance.Pointer) { ii = i; break; } }
+                    if (ii < 0) return;
+                    int key = (0x40 << 24) | (ki << 16) | ii;
+                    float now = Time.unscaledTime;
+                    if (_callAt.TryGetValue(key, out var at) && now - at < 2f) return;
+                    _callAt[key] = now;
+                    if (_gotAt.TryGetValue(key, out var got) && now - got < 3f) return;
+                    if (Send(new byte[] { KTrigger, (byte)ki, (byte)ii, (byte)(ii >> 8) })) Calls++;
+                    LoggerUtil.Log("COOP extras: walked into " + k.Name + "#" + ii + ", telling the others");
+                    return;
+                }
+            }
+            catch (Exception e) { LoggerUtil.Log("COOP extras: trigger post FAILED: " + e.Message); }
+        }
+
+        private static void OnTrigger(byte from, MsgReader r)
+        {
+            int ki = r.Byte(), ii = r.Byte() | (r.Byte() << 8);
+            if (ki >= _triggers.Count) return;
+            var k = _triggers[ki];
+            var inst = Instances(k);
+            if (ii >= inst.Length || inst[ii] == null) { LoggerUtil.Log("COOP extras: no " + k.Name + "#" + ii + " here"); return; }
+            int key = (0x40 << 24) | (ki << 16) | ii;
+            float tnow = Time.unscaledTime;
+            _gotAt[key] = tnow;
+            if (_callAt.TryGetValue(key, out var mine) && tnow - mine < 3f) return;
+            var col = LocalPlayerCollider();
+            if (col == null) { LoggerUtil.Log("COOP extras: no local player collider for " + k.Name); return; }
+            _mirroring = true;
+            try
+            {
+                var t = typeof(Il2Cpp.EnemyAIGranny).Assembly.GetType("Il2Cpp." + k.Name);
+                var typed = Activator.CreateInstance(t, inst[ii].Pointer);
+                t.GetMethod("OnTriggerEnter", BindingFlags.Public | BindingFlags.Instance).Invoke(typed, new object[] { col });
+                CallsApplied++;
+                string extra = "";
+                try { var sc = typed as momStartCrawl; if (sc != null && sc.momCrawl != null) extra = " (crawling mother active=" + sc.momCrawl.activeSelf + ")"; } catch { }
+                LoggerUtil.Log("COOP extras: player " + from + " walked into " + k.Name + "#" + ii + ", same here" + extra);
+            }
+            catch (Exception e) { LoggerUtil.Log("COOP extras: " + k.Name + " trigger FAILED: " + (e.InnerException ?? e).Message); }
+            finally { _mirroring = false; }
         }
 
         private static void OnCall(byte from, MsgReader r)
@@ -575,7 +837,9 @@ namespace GrannyCoop
                     w.Write(KDart);
                     w.Write(p.x); w.Write(p.y); w.Write(p.z); w.Write(q.x); w.Write(q.y); w.Write(q.z); w.Write(q.w);
                     w.Write(v.x); w.Write(v.y); w.Write(v.z);
-                    if (Send(ms.ToArray())) DartsOut++;
+                    // v0.19.1: DropSync streams the flying dart itself (a dart is an
+                    // item); counted here only, not sent twice.
+                    DartsOut++;
                 }
                 LoggerUtil.Log("COOP extras: dart fired here at " + p + " v=" + v.magnitude.ToString("F1"));
             }
@@ -669,7 +933,9 @@ namespace GrannyCoop
             if (!InScene) return;
             float now = Time.unscaledTime;
             BindActors(now);
+            BindShared(now);
             if (!Connected) return;
+            TickShared();
             TickFlags(now);
             TickRemote();
             TickDarts(now);
@@ -690,6 +956,8 @@ namespace GrannyCoop
                 case KTrapGone: OnTrapGone(r); return true;
                 case KDart: OnDart(r.From, r); return true;
                 case KWeapon: OnWeapon(r.From, r); return true;
+                case KTrigger: OnTrigger(r.From, r); return true;
+                case KShared: OnShared(r.From, r); return true;
             }
             return false;
         }
@@ -729,6 +997,35 @@ namespace GrannyCoop
                     var ai = Granny();
                     if (ai != null && IsHost) { LoggerUtil.Log("COOP extras QA: Granny drops a trap"); ai.StartCoroutine(ai.dropBearTrap()); }
                 }
+                if (_qaStep == 5 && sceneClock > 80f)
+                {
+                    _qaStep = 6;
+                    var sc = UnityEngine.Object.FindObjectsByType<momStartCrawl>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                    var col = LocalPlayerCollider();
+                    LoggerUtil.Log("COOP extras QA: bookshelf triggers=" + sc.Length + " collider=" + (col != null ? col.name + "/" + col.tag : "-") +
+                                   (sc.Length > 0 ? " momCrawl active=" + (sc[0].momCrawl != null && sc[0].momCrawl.activeSelf) : ""));
+                    if (sc.Length > 0 && col != null)
+                    {
+                        sc[0].OnTriggerEnter(col);
+                        LoggerUtil.Log("COOP extras QA: walked into the bookshelf trigger, momCrawl active=" + (sc[0].momCrawl != null && sc[0].momCrawl.activeSelf));
+                    }
+                }
+                if (_qaStep == 6 && sceneClock > 125f)
+                {
+                    _qaStep = 7;
+                    // Drop a key the way the game does after a pick-up: a fresh copy in the world.
+                    var s = _shared.FirstOrDefault(x => !string.IsNullOrEmpty(x.Tag));
+                    var tpl = s != null ? SharedTemplate(s.Tag) : null;
+                    if (tpl != null && player != null)
+                    {
+                        var c = UnityEngine.Object.Instantiate(tpl, player.position + player.forward * 1.5f + Vector3.up * 2f, Quaternion.identity);
+                        c.name = tpl.name + "(Clone)";
+                        c.transform.SetParent(null, true);
+                        c.SetActive(true);
+                        LoggerUtil.Log("COOP extras QA: dropped a copy of the key (" + s.Tag + ")");
+                    }
+                    else LoggerUtil.Log("COOP extras QA: no shared key to drop");
+                }
                 if (_qaStep == 4 && sceneClock > 70f)
                 {
                     _qaStep = 5;
@@ -746,6 +1043,34 @@ namespace GrannyCoop
             }
             catch (Exception e) { LoggerUtil.Log("COOP extras QA FAILED: " + e.Message); }
         }
+
+        /// <summary>QA (--coop-keytest): 115 s in, pick up the mother's key here.</summary>
+        public static void QaKey(float sceneClock, bool pick)
+        {
+            if (!Connected) return;
+            if (!_qaKeyShown && sceneClock > 100f)
+            {
+                _qaKeyShown = true;
+                var k = _shared.FirstOrDefault(x => x.Go != null);
+                LoggerUtil.Log("COOP extras QA: the mother drops her key here (" + (k != null ? PathOf(k.Go.transform) : "none") + ")");
+                if (k != null && !k.Go.activeInHierarchy)
+                {
+                    for (var t = k.Go.transform; t != null; t = t.parent) if (!t.gameObject.activeSelf) t.gameObject.SetActive(true);
+                    k.Go.transform.SetParent(null, true);   // falls out of her mouth
+                }
+            }
+            if (!pick || _qaKeyDone || sceneClock < 115f) return;
+            _qaKeyDone = true;
+            var s = _shared.FirstOrDefault(x => x.Go != null && x.Go.activeInHierarchy);
+            LoggerUtil.Log("COOP extras QA: keys " + string.Join(",", _shared.Select(x => x.Go != null && x.Go.activeInHierarchy ? "lying" : "-")));
+            if (s != null)
+            {
+                LoggerUtil.Log("COOP extras QA: picking up the key");
+                try { if (s.Have != null && _inv != null) s.Have.SetValue(_inv, true); } catch { }
+                UnityEngine.Object.Destroy(s.Go);
+            }
+        }
+        private static bool _qaKeyDone, _qaKeyShown;
 
         public static string Status() =>
             "xCall=" + Calls + "/" + CallsApplied + " xFlag=" + FlagFixes + " spiders=" + _actors.Count + (ActorsIn > 0 ? "(following)" : "") +

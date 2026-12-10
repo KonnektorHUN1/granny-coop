@@ -5,7 +5,7 @@ using MelonLoader;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.19.0", "coop-anything")]
+[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.19.1", "coop-anything")]
 [assembly: MelonGame("DVloper", "Granny")]
 
 namespace GrannyCoop
@@ -144,6 +144,21 @@ namespace GrannyCoop
             GrannySync.Granny = () => _granny.Native;
             WorldExtras.Install();
             WorldExtras.Granny = () => _granny.Native;
+            WorldExtras.LocalPlayer = () => FindRoot("Player");
+            WorldExtras.IsIndexed = go => _world.IsIndexed(go);
+            WorldExtras.LocalPlayerCollider = () =>
+            {
+                var pl = FindRoot("Player");
+                if (pl == null) return null;
+                try
+                {
+                    // The triggers ask for the "Player" tag: the collider that carries it.
+                    foreach (var c in pl.GetComponentsInChildren<Collider>(true))
+                        if (c != null && c.enabled && c.gameObject.CompareTag("Player")) return c;
+                }
+                catch { }
+                return BodyOf(pl);
+            };
             PlayerEvents.Install();
             RemoteAvatar.LocalColliders = () =>
             {
@@ -157,7 +172,7 @@ namespace GrannyCoop
             _items.PlaceTest = _cfg.PlaceTest;
             _items.ItemProbe = _cfg.ItemProbe;
             _probe.DropVis = _cfg.DropVis;
-            LoggerUtil.Log($"COOP initialised v0.19.0 role={_cfg.Role} name='{_cfg.PlayerName}' " +
+            LoggerUtil.Log($"COOP initialised v0.19.1 role={_cfg.Role} name='{_cfg.PlayerName}' " +
                            $"addr={_cfg.Address}:{_cfg.Port} autoplay={_cfg.AutoPlay} probe={_cfg.Probe} " +
                            $"doortest={_cfg.DoorTest} itemtest={_cfg.ItemTest} placetest={_cfg.PlaceTest} iprobe={_cfg.ItemProbe} " +
                            $"dropvis={_cfg.DropVis} " +
@@ -213,7 +228,7 @@ namespace GrannyCoop
             // destroys them on both ends); drops go through DropSync.
             _world.IsExcluded = go => _hide.IsHideObject(go);
             _items.WorldManaged = false;
-            _drops.IsHouseObject = _world.IsIndexed;
+            _drops.IsHouseObject = go => _world.IsIndexed(go) || WorldExtras.IsShared(go);
             _drops.Template = (t, n) => _world.Template(t, n);
             _world.OnDrop = (k, r) => _drops.OnMessage(k, r);
             _well.QaTest = _cfg.WellTest;
@@ -504,6 +519,7 @@ namespace GrannyCoop
                 _items.Tick(UnityEngine.Time.unscaledDeltaTime, player, _cfg.Role, _net.SendItem);
                 WorldExtras.Tick();
                 if (_cfg.ExtrasTest) WorldExtras.QaTick(_sceneClock, player != null ? player.transform : null);
+                if (_cfg.KeyTest) WorldExtras.QaKey(_sceneClock, _cfg.KeyPick);
             }
 
             if (_cfg != null && _cfg.AutoPlay) AutoPlayTick();
