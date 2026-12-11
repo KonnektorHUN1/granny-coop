@@ -28,7 +28,9 @@ namespace GrannyCoop
         public const byte NoId = 255;
 
         private const double HelloIntervalSec = 0.5;
-        private const double PeerTimeoutSec = 5.0;
+        // v0.19.2: 20 s. A new day reset froze a guest for ~15 s in an owner session; at
+        // 5 s it was dropped, and the host went on a day ahead without it.
+        private const double PeerTimeoutSec = 20.0;
         private const double RosterIntervalSec = 2.0;
 
         private sealed class Peer

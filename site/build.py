@@ -9,7 +9,7 @@ import sys
 
 OWNER = sys.argv[1] if len(sys.argv) > 1 else "OWNER"
 REPO = "granny-coop"
-VERSION = "0.19.1"
+VERSION = "0.20.0"
 # Versions in PATCH_NOTES that have no GitHub release (and installer) yet.
 UNRELEASED = set()
 GAME_BUILD = "v1.3.5 (buildid 26572705)"
@@ -63,7 +63,12 @@ FEATURES = {
         ("World", "Spiders", "The upstairs spider and the big cellar spider are where the host's are, for everyone."),
         ("World", "Slendrina's mother behind the bookshelf", "She crawls out for every player, not only the one who set her off."),
         ("Items", "The key from Slendrina's mother", "One key for everyone: picked up, it is gone for all, and dropped it shows for all."),
-        ("Players", "Up to 3 players", "Host plus two guests: everyone sees everyone, Granny goes for the nearest player she sees, and the day ends when all three are caught. Tested with three game copies on one PC, not yet by three real players."),
+        ("Players", "Up to 4 players", "Host plus three guests: everyone sees everyone, Granny goes for the nearest player she sees, and the day ends when everyone is caught. Tested with game copies on one PC, not yet by four real players."),
+        ("Granny", "Granny amount", "The host picks 1 to 4 Grannies (GRANNIES in the lobby). Each extra Granny hunts and catches on her own, the same for everyone."),
+        ("Granny", "Kill animation for everyone", "When Granny catches a player, the others see her finish them."),
+        ("Players", "Hiding in the car together", "Every player can hide in the car at once."),
+        ("Items", "Shotgun parts on the table", "A part put on the table stays there for every player."),
+        ("Network", "Catching up after a dropout", "A frozen game gets 20 s before it is dropped, and a player who comes back a day behind catches up."),
         ("Death", "First-person spectating", "See through your teammate's eyes, with their held items in view."),
         ("Granny", "Granny finishes her kill", "The kill animation plays out before she goes after the other player."),
         ("Escape", "Joint escape", "Both players must be close. The cutscene plays on both screens at once and you stay connected."),
@@ -88,6 +93,21 @@ FEATURES = {
 # Newest first. (version, date, headline, [notes], [needs review], major). The first one is shown open.
 # The last two are optional: a blue "Needs review" list and a MAJOR UPDATE badge.
 PATCH_NOTES = [
+    ("0.20.0", "2026-12-11", "Four players, more Grannies", [
+        "Up to 4 players: the host and three guests.",
+        "New GRANNIES button in the lobby (left, under Music / Volume): the host picks 1 to 4 Grannies. Each extra Granny hunts on her own and is in the same place for everyone.",
+        "When Granny catches a player, everyone sees her kill animation; before, she just stood in front of them.",
+        "Everyone can hide in the car together.",
+        "A shotgun part put on the table stays there, for every player.",
+        "A player whose game froze during a new day is no longer dropped after 5 seconds (now 20), and a player who comes back a day behind catches up to the host's day.",
+        "Everyone needs 0.20.0: older versions can't join.",
+    ], [
+        "Playing with 4 players.",
+        "The GRANNIES button with 2, 3 or 4 Grannies: hunting, catching and getting hit.",
+        "Hiding in the car together.",
+        "Coming back after a dropout and catching up to the host's day.",
+        "Granny's kill animation seen by the other players.",
+    ], True),
     ("0.19.1", "2026-12-10", "Slendrina's mother and her key", [
         "Slendrina's mother crawling out from behind the bookshelf now happens for every player.",
         "The key she drops is one key for everyone: when someone picks it up it is gone for all, it no longer shows up twice, and a dropped key is visible to everyone.",
@@ -219,7 +239,7 @@ def patch_notes():
         rev = ""
         if review:
             rev = ('<div class="pn-review"><span class="pn-review-h">Needs review</span>'
-                   '<p>Built and tested with three game copies on one PC, but not yet by players. Tell us how these work for you.</p>'
+                   '<p>Built and tested with several game copies on one PC, but not yet by players. Tell us how these work for you.</p>'
                    '<ul>' + "".join(f"<li>{e(n)}</li>" for n in review) + '</ul></div>')
         out.append(
             f'<details class="pn wood{" pn-is-major" if major else ""}"{" open" if i == 0 else ""}>'

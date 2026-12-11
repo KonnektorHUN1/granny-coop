@@ -135,9 +135,14 @@ namespace GrannyCoop
                 // Sight is EnemyEye (ISIL, build 26572705): angle to the eye's
                 // forward under SeeAngle, distance under seeRange, then a
                 // Linecast on layerMask that must reach the player itself.
+                // v0.20.0: her own eye first (each Granny copy has one).
                 var eyes = UnityEngine.Object.FindObjectsByType<EnemyEye>(
                     FindObjectsInactive.Include, FindObjectsSortMode.None);
-                _eye = eyes.Length > 0 ? eyes[0] : null;
+                _eye = null;
+                try { _eye = ai.gameObject.GetComponentInChildren<EnemyEye>(true); } catch { }
+                if (_eye == null)
+                    foreach (var e in eyes) { try { if (e != null && !GrannyCrowd.IsExtra(e.gameObject.GetComponentInParent<EnemyAIGranny>())) { _eye = e; break; } } catch { } }
+                if (_eye == null && eyes.Length > 0) _eye = eyes[0];
                 if (_eye != null)
                 {
                     _eyeT = _eye.myTransform != null ? _eye.myTransform : _eye.transform;
@@ -218,6 +223,9 @@ namespace GrannyCoop
         {
             if (ai == null) return;
             if (!Bind(ai)) return;
+            // v0.20.0: the eye's settings live (a fresh Granny copy's eye sets its
+            // mask in its own first frame, after we bound it).
+            try { if (_eye != null) { _layerMask = _eye.layerMask.value; _seeRange = _eye.seeRange; _seeAngle = _eye.SeeAngle; } } catch { }
             if (_killUntil > 0f) { TickKill(); if (Killing) return; }
 
             float now = Time.time;
@@ -509,9 +517,15 @@ namespace GrannyCoop
                     _ai.seePlayer = false;
                 }
                 catch { }
+                // v0.19.2 (owner report: for the others she just stood in front of
+                // the caught player): her own catch plays Hit (2.4 s), then
+                // pepperHit; hold those against her AI, and guests copy them.
+                float into = KillSec - (_killUntil - Time.unscaledTime);
+                GrannySync.ForceHost(_ai, into < 2.3f ? "Hit" : "pepperHit");
                 return;
             }
             _killUntil = 0f;
+            GrannySync.ForceHost(_ai, null);
             try
             {
                 var nav = _ai.navComponent;

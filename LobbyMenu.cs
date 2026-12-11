@@ -391,6 +391,39 @@ namespace GrannyCoop
             }
         }
 
+        // ---- v0.20.0: how many Grannies (host's choice, 1 by default, kept) ----
+        private MelonLoader.MelonPreferences_Entry<int> _grannyPref;
+        private int _guestGrannies = 1;
+
+        /// <summary>QA (--coop-grannies=N): overrides the saved amount.</summary>
+        public int QaGrannies;
+
+        private int HostGrannies
+        {
+            get
+            {
+                if (QaGrannies > 0) return Mathf.Clamp(QaGrannies, 1, GrannyCrowd.Max);
+                try
+                {
+                    if (_grannyPref == null)
+                    {
+                        var cat = MelonLoader.MelonPreferences.CreateCategory("GrannyCoop");
+                        _grannyPref = cat.CreateEntry("GrannyAmount", 1, "Granny amount",
+                            "Co-op: how many Grannies are in the house (1-4)");
+                    }
+                    return Mathf.Clamp(_grannyPref.Value, 1, GrannyCrowd.Max);
+                }
+                catch { return 1; }
+            }
+            set
+            {
+                try { var _ = HostGrannies; if (_grannyPref != null) { _grannyPref.Value = Mathf.Clamp(value, 1, GrannyCrowd.Max); MelonLoader.MelonPreferences.Save(); } } catch { }
+            }
+        }
+
+        /// <summary>How many Grannies in this session. The host decides.</summary>
+        public int GrannyAmount => Net == null ? HostGrannies : (IsHost ? HostGrannies : _guestGrannies);
+
         /// <summary>Is revive on for this session? The host decides.</summary>
         public bool ReviveOn => Net == null ? HostRevive : (IsHost ? HostRevive : _guestRevive);
 
@@ -399,7 +432,7 @@ namespace GrannyCoop
         {
             if (!IsHost || !Connected || now < _rulesAt) return;
             _rulesAt = now + 3f;
-            Net.SendLobby(new byte[] { 4, (byte)(HostRevive ? 1 : 0) });
+            Net.SendLobby(new byte[] { 4, (byte)(HostRevive ? 1 : 0), (byte)HostGrannies });
         }
 
         public void OnMessage(MsgReader r)
@@ -411,6 +444,9 @@ namespace GrannyCoop
                 bool on = r.Byte() != 0;
                 if (on != _guestRevive) LoggerUtil.Log("COOP lobby: host has revive " + (on ? "on" : "off"));
                 _guestRevive = on;
+                int g = Mathf.Clamp(r.Byte(), 1, GrannyCrowd.Max);
+                if (g != _guestGrannies) LoggerUtil.Log("COOP lobby: host plays with " + g + " Granny" + (g == 1 ? "" : "s"));
+                _guestGrannies = g;
                 return;
             }
             var s = new Settings
@@ -665,7 +701,8 @@ namespace GrannyCoop
                     }
                     if (shown < Protocol.MaxPlayers - 1 && IsHost)
                     {
-                        GUI.Label(new Rect(x, y, W * 0.3f, line), "Guest: " + (shown == 0 ? "waiting..." : "(room for 1 more)"), _text); y += line;
+                        int room = Protocol.MaxPlayers - 1 - shown;
+                        GUI.Label(new Rect(x, y, W * 0.3f, line), "Guest: " + (shown == 0 ? "waiting..." : "(room for " + room + " more)"), _text); y += line;
                     }
                     y += line * 0.3f;
                 }
@@ -678,6 +715,20 @@ namespace GrannyCoop
                     // Locked off while it is being finished: not a button.
                     GUI.Label(rr, "REVIVE: OFF", _button);
                     GUI.Label(new Rect(W * 0.835f, H * 0.785f + line * 0.85f, W * 0.16f, line), "In Development", _small);
+                    // v0.20.0: Granny amount (host clicks through 1-4, guests see it).
+                    // Left, under the Music / Volume / Light sources row: down here
+                    // it sat on the game's Continue button (owner report).
+                    var mr = new Rect(W * 0.06f, H * 0.47f, W * 0.2f, line);
+                    string mt = "GRANNIES: " + GrannyAmount;
+                    if (IsHost || net == null)
+                    {
+                        if (GUI.Button(mr, mt, _button))
+                        {
+                            HostGrannies = HostGrannies % GrannyCrowd.Max + 1;
+                            LoggerUtil.Log("COOP lobby: Granny amount " + HostGrannies);
+                        }
+                    }
+                    else GUI.Label(mr, mt, _button);
                 }
 
                 bool canInvite = net == null || (_steamSession && IsHost);

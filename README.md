@@ -11,8 +11,8 @@ same on both screens.
 | Game | Granny (DVloper), Steam app 962400 |
 | Tested build | Steam buildid **26572705** (v1.3.5), Unity 6000.0.68f1, IL2CPP |
 | Loader | MelonLoader 0.7.3 (installed for you) |
-| Mod version | **0.19.1 (Beta)** |
-| Players | Up to 3 (host + two guests) |
+| Mod version | **0.20.0 (Beta)** |
+| Players | Up to 4 (host + three guests); 1-4 Grannies (host's choice) |
 | Connection | Steam friend invite (Steam P2P), or direct IP on UDP **47777** (LAN, Radmin VPN, ZeroTier, port forward) |
 
 ## Requirements
@@ -91,8 +91,10 @@ page) into `Mods\`.
 
 ### 🔍 Needs review from players
 
-- Up to 3 players (host + two guests): tested with three game copies on one PC, not yet by
-  three real players
+- Up to 4 players (host + three guests): tested with game copies on one PC, not yet by
+  four real players
+- v0.20.0: Granny amount (GRANNIES button, 1-4), Granny's kill animation for everyone, hiding
+  in the car together, shotgun parts on the table, catching up after a dropout
 - v0.19.0: Granny's animation for guests, hits on Granny (shotgun, crossbow, pepper spray, car,
   freeze trap), chase music only for the chased player, Granny's bear traps, spectating fixes
   (house lights, hiding view), death ragdoll, falling and getting up, climbing through the window,

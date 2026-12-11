@@ -42,7 +42,10 @@ namespace GrannyCoop
                 var all = Object.FindObjectsByType<EnemyAIGranny>(
                     FindObjectsInactive.Include, FindObjectsSortMode.None);
                 if (all == null || all.Length == 0) return false;
-                _granny = all[0];
+                // v0.20.0: the house's own Granny, never one of the co-op copies.
+                _granny = null;
+                foreach (var g in all) { if (g != null && !GrannyCrowd.IsExtra(g) && !g.gameObject.name.Contains(" (Coop ")) { _granny = g; break; } }
+                if (_granny == null) return false;
             }
             catch (System.Exception e)
             {

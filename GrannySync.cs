@@ -83,26 +83,32 @@ namespace GrannyCoop
 
         // ---- hits -------------------------------------------------------------
 
-        private static void GunPost() => Tell(Gun);
-        private static void PepperPost() => Tell(Pepper);
-        private static void CarPost() => Tell(Car);
-        private static void ArrowPost() => Tell(Arrow);
-        private static void FreezePost() => Tell(Freeze);
+        private static void GunPost(EnemyAIGranny __instance) => Tell(Gun, __instance);
+        private static void PepperPost(EnemyAIGranny __instance) => Tell(Pepper, __instance);
+        private static void CarPost(EnemyAIGranny __instance) => Tell(Car, __instance);
+        private static void ArrowPost(EnemyAIGranny __instance) => Tell(Arrow, __instance);
+        private static void FreezePost(EnemyAIGranny __instance) => Tell(Freeze, __instance);
 
-        private static void Tell(byte kind)
+        private static readonly System.Collections.Generic.Dictionary<int, float> _sentAtByGranny = new System.Collections.Generic.Dictionary<int, float>();
+
+        private static void Tell(byte kind, EnemyAIGranny who)
         {
             if (_mirroring || !Connected) return;
+            // v0.20.0: which Granny (0 the house's own, 1.. the copies).
+            int idx = GrannyCrowd.IndexOf(who, Granny());
+            if (idx < 0) idx = 0;
             // The game may call some of these on several frames in a row.
             float now = Time.unscaledTime;
-            if (now - _sentAt[kind] < 2f) return;
-            _sentAt[kind] = now;
-            if (Send(new byte[] { KHit, kind })) HitsSent++;
-            LoggerUtil.Log("COOP granny: hit here (" + Name(kind) + "), telling the others");
+            int key = kind * 16 + idx;
+            if (_sentAtByGranny.TryGetValue(key, out var at) && now - at < 2f) return;
+            _sentAtByGranny[key] = now;
+            if (Send(new byte[] { KHit, kind, (byte)idx })) HitsSent++;
+            LoggerUtil.Log("COOP granny: Granny " + idx + " hit here (" + Name(kind) + "), telling the others");
         }
 
-        public static void OnHit(byte from, byte kind)
+        public static void OnHit(byte from, byte kind, byte idx)
         {
-            var ai = Granny();
+            var ai = GrannyCrowd.At(idx, Granny());
             if (ai == null) return;
             _mirroring = true;
             try
@@ -117,7 +123,7 @@ namespace GrannyCoop
                     default: return;
                 }
                 HitsApplied++;
-                LoggerUtil.Log("COOP granny: player " + from + " hit her (" + Name(kind) + "), same here");
+                LoggerUtil.Log("COOP granny: player " + from + " hit Granny " + idx + " (" + Name(kind) + "), same here");
             }
             catch (Exception e) { LoggerUtil.Log("COOP granny: hit " + Name(kind) + " FAILED: " + e.GetType().Name + ": " + e.Message); }
             finally { _mirroring = false; }
@@ -134,6 +140,18 @@ namespace GrannyCoop
         private static string _shown;
         public static int AnimSet;
 
+        private static bool _clipsLogged;
+        private static string _hostLast;
+        private static int _hostLogged;
+
+        /// <summary>QA: the host logs each clip change (what her own catch plays).</summary>
+        public static void LogHostClip(string clip)
+        {
+            if (clip == _hostLast || _hostLogged > 400) return;
+            _hostLast = clip; _hostLogged++;
+            LoggerUtil.Log("COOP granny anim: now '" + clip + "'");
+        }
+
         public static Animation AnimOf(EnemyAIGranny ai)
         {
             if (ai == null) return null;
@@ -142,21 +160,79 @@ namespace GrannyCoop
             {
                 _anim = ai.animationHolder != null ? ai.animationHolder.GetComponent<Animation>() : null;
                 _animOf = ai;
+                if (_anim != null && !_clipsLogged)
+                {
+                    _clipsLogged = true;
+                    var names = new System.Collections.Generic.List<string>();
+                    var e = _anim.GetEnumerator();
+                    while (e.MoveNext()) { var st = e.Current != null ? e.Current.TryCast<AnimationState>() : null; if (st != null) names.Add(st.name + "(" + st.length.ToString("F1") + "s)"); }
+                    LoggerUtil.Log("COOP granny anim: clips " + string.Join(", ", names));
+                }
             }
             catch { _anim = null; }
             return _anim;
         }
 
+        // v0.19.2: host, while a Granny finishes a guest: her kill clips, not her AI's
+        // (v0.20.0: per Granny, by her Animation).
+        private static readonly System.Collections.Generic.HashSet<IntPtr> _hostForced = new System.Collections.Generic.HashSet<IntPtr>();
+
+        /// <summary>Host: hold this Granny on a clip (null lets her AI animate again).</summary>
+        public static void ForceHost(EnemyAIGranny ai, string clip)
+        {
+            Animation a = null;
+            try { a = ai != null && ai.animationHolder != null ? ai.animationHolder.GetComponent<Animation>() : null; } catch { }
+            if (a == null) return;
+            if (clip == null) { _hostForced.Remove(a.Pointer); return; }
+            _hostForced.Add(a.Pointer);
+            _ours = true;
+            try
+            {
+                if (a.GetClip(clip) != null && !a.IsPlaying(clip)) a.CrossFade(clip, 0.2f);
+            }
+            catch { }
+            finally { _ours = false; }
+        }
+
+        // v0.20.0: guests: the copies' animations (their AI may not choose clips).
+        private static readonly System.Collections.Generic.HashSet<IntPtr> _guestAnims = new System.Collections.Generic.HashSet<IntPtr>();
+
+        /// <summary>Guest: show this clip on a Granny copy.</summary>
+        public static void ApplyClip(EnemyAIGranny ai, string clip)
+        {
+            if (string.IsNullOrEmpty(clip)) return;
+            Animation a = null;
+            try { a = ai.animationHolder != null ? ai.animationHolder.GetComponent<Animation>() : null; } catch { }
+            if (a == null) return;
+            _guestAnims.Add(a.Pointer);
+            _ours = true;
+            try { if (a.GetClip(clip) != null && !a.IsPlaying(clip)) a.CrossFade(clip, 0.2f); }
+            catch { }
+            finally { _ours = false; }
+        }
+
         private static bool AnimPrefix(Animation __instance)
         {
+            if (IsGuest && !_ours && _guestAnims.Count > 0)
+            {
+                try { if (_guestAnims.Contains(__instance.Pointer)) return false; } catch { }
+            }
+            if (_hostForced.Count > 0 && !_ours)
+            {
+                try { if (_hostForced.Contains(__instance.Pointer)) return false; } catch { }
+            }
             if (!IsGuest || _ours || _hostClip == null || _anim == null) return true;
             try { return __instance.Pointer != _anim.Pointer; } catch { return true; }
         }
 
         /// <summary>Host: the clip Granny shows now (the heaviest enabled state).</summary>
-        public static string PlayingClip(EnemyAIGranny ai)
+        public static string PlayingClip(EnemyAIGranny ai) => PlayingClip(ai, true);
+
+        public static string PlayingClip(EnemyAIGranny ai, bool primary)
         {
-            var a = AnimOf(ai);
+            Animation a = null;
+            if (primary) a = AnimOf(ai);
+            else { try { a = ai.animationHolder != null ? ai.animationHolder.GetComponent<Animation>() : null; } catch { } }
             if (a == null) return "";
             try
             {
@@ -199,6 +275,8 @@ namespace GrannyCoop
         // ---- hunt music --------------------------------------------------------
 
         public const byte NobodyChased = 255;
+        /// <summary>v0.20.0: one of the Granny copies is after us (set by the mod).</summary>
+        public static bool ExtraChasesMe;
         private static byte _chased = NobodyChased;
         private static bool _muted;
         public static void SetChased(byte id) { _chased = id; }
@@ -207,7 +285,7 @@ namespace GrannyCoop
         public static void TickMusic(EnemyAIGranny ai, byte localId, bool connected)
         {
             if (ai == null) return;
-            bool mute = connected && _chased != localId;
+            bool mute = connected && _chased != localId && !ExtraChasesMe;
             if (mute == _muted) { if (!mute) return; }
             try
             {
@@ -225,8 +303,8 @@ namespace GrannyCoop
 
         public static void Reset()
         {
-            _anim = null; _animOf = null; _hostClip = null; _shown = null;
-            _chased = NobodyChased; _muted = false;
+            _anim = null; _animOf = null; _hostClip = null; _shown = null; _clipsLogged = false;
+            _chased = NobodyChased; _muted = false; _hostForced.Clear(); _guestAnims.Clear(); _sentAtByGranny.Clear();
         }
 
         public static string Status() => "gHit=" + HitsSent + "/" + HitsApplied + " gAnim=" + (_hostClip ?? "-") + " chased=" + (_chased == NobodyChased ? "-" : _chased.ToString());

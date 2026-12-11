@@ -62,6 +62,8 @@ namespace GrannyCoop
             public string[] Methods = new string[0];
             public PropertyInfo[] Flags = new PropertyInfo[0];
             public bool[] Last = new bool[0];   // flattened per instance x flag
+            /// <summary>v0.19.2: what a set flag means in the world, kept true here.</summary>
+            public Action<object, int> OnTrue;
         }
 
         private static readonly List<Kind> _kinds = new List<Kind>();
@@ -107,6 +109,15 @@ namespace GrannyCoop
             K<PlayHouseLock>(null, new[] { "kugg1OK", "kugg2OK" });
             K<PickUp>(null, new[] { "kugg1OK", "kugg2OK" });   // the playhouse cogwheels live here
             K<SkjutplattaDoor>(null, new[] { "doorUnlocked", "doorUnlockedArrow" });
+            // v0.19.2 (owner report: a shotgun part put on the table vanished for
+            // both players): the table keeps which parts are in, and shows them.
+            var shot = K<DeliverShotgunParts>(null, new[] { "shotgunPart1", "shotgunPart2", "shotgunPart3" });
+            shot.OnTrue = (o, f) =>
+            {
+                var d = (DeliverShotgunParts)o;
+                var table = f == 0 ? d.shotgunPart1Table : f == 1 ? d.shotgunPart2Table : d.shotgunPart3Table;
+                if (table != null && !table.activeSelf) { table.SetActive(true); LoggerUtil.Log("COOP extras: shotgun part " + (f + 1) + " shown on the table"); }
+            };
 
             var h = new HarmonyLib.Harmony("grannycoop.worldextras");
             var post = new HarmonyMethod(typeof(WorldExtras).GetMethod(nameof(CallPost), BindingFlags.NonPublic | BindingFlags.Static));
@@ -497,6 +508,7 @@ namespace GrannyCoop
                         bool v = false;
                         try { v = (bool)k.Flags[f].GetValue(typed); } catch { }
                         if (v) mask |= (byte)(1 << f);
+                        if (v && k.OnTrue != null) { try { k.OnTrue(typed, f); } catch { } }
                         int li = i * k.Flags.Length + f;
                         if (v && !k.Last[li]) { changed = true; LoggerUtil.Log("COOP extras: " + k.Name + "#" + i + "." + k.Flags[f].Name + " set here"); }
                         k.Last[li] = v;
@@ -523,6 +535,7 @@ namespace GrannyCoop
                     if ((bool)k.Flags[f].GetValue(typed)) continue;
                     k.Flags[f].SetValue(typed, true);
                     FlagFixes++;
+                    if (k.OnTrue != null) { try { k.OnTrue(typed, f); } catch { } }
                     LoggerUtil.Log("COOP extras: player " + from + " set " + k.Name + "#" + i + "." + k.Flags[f].Name + ", same here");
                 }
                 catch { }
@@ -1044,6 +1057,17 @@ namespace GrannyCoop
             catch (Exception e) { LoggerUtil.Log("COOP extras QA FAILED: " + e.Message); }
         }
 
+        /// <summary>QA (--coop-shotguntest): 60 s in, shotgun part 2 goes on the table here.</summary>
+        public static void QaShotgun(float sceneClock)
+        {
+            if (_qaShotDone || sceneClock < 60f || !Connected) return;
+            _qaShotDone = true;
+            var d = UnityEngine.Object.FindObjectsByType<DeliverShotgunParts>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            LoggerUtil.Log("COOP extras QA: shotgun tables=" + d.Length);
+            if (d.Length > 0) { d[0].shotgunPart2 = true; if (d[0].shotgunPart2Table != null) d[0].shotgunPart2Table.SetActive(true); LoggerUtil.Log("COOP extras QA: put shotgun part 2 on the table"); }
+        }
+        private static bool _qaShotDone;
+
         /// <summary>QA (--coop-keytest): 115 s in, pick up the mother's key here.</summary>
         public static void QaKey(float sceneClock, bool pick)
         {
@@ -1071,6 +1095,7 @@ namespace GrannyCoop
             }
         }
         private static bool _qaKeyDone, _qaKeyShown;
+        public static void QaReset() { _qaShotDone = false; }
 
         public static string Status() =>
             "xCall=" + Calls + "/" + CallsApplied + " xFlag=" + FlagFixes + " spiders=" + _actors.Count + (ActorsIn > 0 ? "(following)" : "") +

@@ -5,7 +5,7 @@ using MelonLoader;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.19.1", "coop-anything")]
+[assembly: MelonInfo(typeof(GrannyCoop.GrannyCoopMod), "Granny Co-op", "0.20.0", "coop-anything")]
 [assembly: MelonGame("DVloper", "Granny")]
 
 namespace GrannyCoop
@@ -57,6 +57,71 @@ namespace GrannyCoop
         private string _prevScene;
         private GUIStyle _guiBig, _guiSmall;
         private bool _lightQaDone, _ghDone;
+
+        // v0.20.0: one arbiter per Granny copy (host).
+        private readonly List<GrannyArbiter> _extraArbs = new List<GrannyArbiter>();
+
+        /// <summary>Host: whom Granny copy i chases (255 nobody).</summary>
+        private byte ExtraChased(int i)
+        {
+            if (i < 0 || i >= GrannyCrowd.Extras.Count || i >= _extraArbs.Count) return GrannySync.NobodyChased;
+            var ex = GrannyCrowd.Extras[i];
+            try
+            {
+                if (ex == null || !(ex.huntPlayer || ex.seePlayer || ex.grannyIsFollow)) return GrannySync.NobodyChased;
+                return _extraArbs[i].FocusGuest ? _extraArbs[i].FocusId : (_catch.LocalCaught ? GrannySync.NobodyChased : CoopNet.HostId);
+            }
+            catch { return GrannySync.NobodyChased; }
+        }
+
+        /// <summary>Host: the arbiter of the Granny nearest to a point (who finishes a caught guest).</summary>
+        private GrannyArbiter NearestArbiter(Vector3 at)
+        {
+            GrannyArbiter best = _arb; float bd = float.MaxValue;
+            try { if (_granny.Native != null) bd = (_granny.Native.transform.position - at).sqrMagnitude; } catch { }
+            for (int i = 0; i < GrannyCrowd.Extras.Count && i < _extraArbs.Count; i++)
+            {
+                try
+                {
+                    var ex = GrannyCrowd.Extras[i];
+                    if (ex == null) continue;
+                    float d = (ex.transform.position - at).sqrMagnitude;
+                    if (d < bd) { bd = d; best = _extraArbs[i]; }
+                }
+                catch { }
+            }
+            return best;
+        }
+
+        // v0.19.2: the day everyone is on. A guest that dropped out while the
+        // others' day ended came back a day behind (owner session): the host says
+        // its day every 3 s, and a guest that is behind ends its day to catch up.
+        private int _hostDay = -1;
+        private float _hostDayAt = -99f, _daySendAt, _dayBehindSince = -1f, _dayFixAt;
+
+        private void TickDaySync()
+        {
+            if (_net == null || !_net.Connected || !_world.Ready) return;
+            float now = UnityEngine.Time.unscaledTime;
+            int mine = (int)ReviveState.Day();
+            if (_cfg.Role == CoopRole.Host)
+            {
+                if (now < _daySendAt || mine < 0) return;
+                _daySendAt = now + 3f;
+                _net.SendWorld(new byte[] { WorldSync.KDay, (byte)mine, (byte)(mine >> 8) });
+                return;
+            }
+            bool behind = _hostDay >= 0 && mine >= 0 && mine < _hostDay && now - _hostDayAt < 10f &&
+                          !_catch.LocalCaught && !DeathHold.Held && EscapeSync.Escaping == 0;
+            if (!behind) { _dayBehindSince = -1f; return; }
+            if (_dayBehindSince < 0f) { _dayBehindSince = now; LoggerUtil.Log("COOP day: we are on day " + mine + ", the host on day " + _hostDay); }
+            // Give a day change in flight a moment, then end ours; once per 30 s.
+            if (now - _dayBehindSince > 4f && now > _dayFixAt)
+            {
+                _dayFixAt = now + 30f;
+                DeathHold.ForceEndDay("day " + mine + " -> host's day " + _hostDay);
+            }
+        }
         private int _btStep;
         private bool _grannyFreed;
         private float _sceneClock;
@@ -172,7 +237,7 @@ namespace GrannyCoop
             _items.PlaceTest = _cfg.PlaceTest;
             _items.ItemProbe = _cfg.ItemProbe;
             _probe.DropVis = _cfg.DropVis;
-            LoggerUtil.Log($"COOP initialised v0.19.1 role={_cfg.Role} name='{_cfg.PlayerName}' " +
+            LoggerUtil.Log($"COOP initialised v0.20.0 role={_cfg.Role} name='{_cfg.PlayerName}' " +
                            $"addr={_cfg.Address}:{_cfg.Port} autoplay={_cfg.AutoPlay} probe={_cfg.Probe} " +
                            $"doortest={_cfg.DoorTest} itemtest={_cfg.ItemTest} placetest={_cfg.PlaceTest} iprobe={_cfg.ItemProbe} " +
                            $"dropvis={_cfg.DropVis} " +
@@ -183,6 +248,7 @@ namespace GrannyCoop
             _lobby = new LobbyMenu(() => _net, StartSession, EndSession, ClickByPathPart)
             {
                 QaHost = _cfg.LobbyHost,
+                QaGrannies = _cfg.GrannyAmount,
                 QaJoin = _cfg.LobbyJoin,
                 QaStartAfter = _cfg.LobbyStartAfter,
                 QaSettings = _cfg.LobbySettings,
@@ -236,7 +302,8 @@ namespace GrannyCoop
             _world.OnHide = (from, spot) => _hide.OnMessage(from, spot);
             _world.OnRevive = (from, target) => { if (_net != null && target == _net.LocalId) Revive(); };
             _world.OnEscape = (from, kind) => EscapeSync.OnMessage(kind, NameOf(from), FindRoot("Player"));
-            _world.OnGrannyHit = (from, kind) => GrannySync.OnHit(from, kind);
+            _world.OnGrannyHit = (from, kind, idx) => GrannySync.OnHit(from, kind, idx);
+            _world.OnDay = (from, day) => { if (from == CoopNet.HostId) { _hostDay = day; _hostDayAt = UnityEngine.Time.unscaledTime; } };
             _world.OnWindow = (from, dir) =>
             {
                 if (_net == null || !_net.Others.Contains(from)) return;
@@ -518,8 +585,15 @@ namespace GrannyCoop
                 }
                 _items.Tick(UnityEngine.Time.unscaledDeltaTime, player, _cfg.Role, _net.SendItem);
                 WorldExtras.Tick();
+                TickDaySync();
+                if (_granny.HasGranny)
+                {
+                    GrannyCrowd.Want = _lobby != null ? _lobby.GrannyAmount : 1;
+                    GrannyCrowd.Tick(_granny.Native, _cfg.Role == CoopRole.Host);
+                }
                 if (_cfg.ExtrasTest) WorldExtras.QaTick(_sceneClock, player != null ? player.transform : null);
                 if (_cfg.KeyTest) WorldExtras.QaKey(_sceneClock, _cfg.KeyPick);
+                if (_cfg.ShotgunTest) WorldExtras.QaShotgun(_sceneClock);
             }
 
             if (_cfg != null && _cfg.AutoPlay) AutoPlayTick();
@@ -780,6 +854,11 @@ namespace GrannyCoop
             if (_net != null && _scene == "Scene" && _granny.HasGranny)
             {
                 GrannySync.ApplyGuest(_granny.Native);
+                if (_cfg.Role == CoopRole.Join)
+                {
+                    GrannyCrowd.ApplyGuest(UnityEngine.Time.unscaledDeltaTime);
+                    GrannySync.ExtraChasesMe = GrannyCrowd.AnyChases(_net.LocalId);
+                }
                 WorldExtras.LateTick(UnityEngine.Time.unscaledDeltaTime);
                 GrannySync.TickMusic(_granny.Native, _net.LocalId, _net.Connected);
             }
@@ -793,7 +872,7 @@ namespace GrannyCoop
                 foreach (var kv in _avatars)
                 {
                     bool dead = kv.Value.RemoteDead;
-                    if (dead && _arbDead.Add(kv.Key)) _arb.OnGuestCaught(kv.Key);
+                    if (dead && _arbDead.Add(kv.Key)) NearestArbiter(kv.Value.Target).OnGuestCaught(kv.Key);
                     else if (!dead) _arbDead.Remove(kv.Key);
                     if (!Others.Contains(kv.Key)) continue;
                     guests.Add(new GrannyArbiter.Guest
@@ -803,6 +882,17 @@ namespace GrannyCoop
                     });
                 }
                 _arb.Tick(UnityEngine.Time.deltaTime, _granny.Native, FindRoot("Player"), guests, _catch.LocalCaught);
+                // v0.20.0: every Granny copy chases with its own arbiter.
+                while (_extraArbs.Count < GrannyCrowd.Extras.Count) _extraArbs.Add(new GrannyArbiter());
+                bool extraOnHost = false;
+                for (int i = 0; i < GrannyCrowd.Extras.Count; i++)
+                {
+                    var ex = GrannyCrowd.Extras[i];
+                    if (ex == null) continue;
+                    _extraArbs[i].Tick(UnityEngine.Time.deltaTime, ex, FindRoot("Player"), guests, _catch.LocalCaught);
+                    if (ExtraChased(i) == CoopNet.HostId) extraOnHost = true;
+                }
+                GrannySync.ExtraChasesMe = extraOnHost;
 
                 // The host was caught and waits for the guest: after the grab,
                 // send Granny back into the house (v0.10.0).
@@ -811,6 +901,12 @@ namespace GrannyCoop
                     _grannyFreed = true;
                     _arb.HideDeadHost(FindRoot("Player"));
                     _arb.FreeGrannyAfterCatch(_granny.Native);
+                    // v0.20.0: whichever Granny caught the host lets go too.
+                    for (int i = 0; i < GrannyCrowd.Extras.Count && i < _extraArbs.Count; i++)
+                    {
+                        var ex = GrannyCrowd.Extras[i];
+                        try { if (ex != null && (ex.playerGetCaught || ex.attackingPlayer)) _extraArbs[i].FreeGrannyAfterCatch(ex); } catch { }
+                    }
                 }
                 if (!DeathHold.Held)
                 {
@@ -836,6 +932,9 @@ namespace GrannyCoop
             _granny.Reset();
             GrannySync.Reset();
             WorldExtras.Reset();
+            GrannyCrowd.Reset();
+            foreach (var xa in _extraArbs) { try { xa.Reset(); } catch { } }
+            _extraArbs.Clear();
             _arb.Reset();
             _lightSrc.Reset();
             _wprobe.Reset();
@@ -1010,12 +1109,14 @@ namespace GrannyCoop
                 {
                     var ai = _granny.Native;
                     clip = GrannySync.PlayingClip(ai);
+                    if (_cfg.CatchTest) GrannySync.LogHostClip(clip);
                     if (ai.huntPlayer || ai.seePlayer || ai.grannyIsFollow)
                         chased = _arb.FocusGuest ? _arb.FocusId : (_catch.LocalCaught ? GrannySync.NobodyChased : CoopNet.HostId);
                 }
                 catch (Exception) { }
                 GrannySync.SetChased(chased);
                 if (_net.SendGranny(flags, p.x, p.y, p.z, _granny.Yaw, clip, chased)) _grannySent++;
+                GrannyCrowd.SendExtras(_net.SendWorld, idx => ExtraChased(idx - 1));
             }
             else
             {
@@ -1246,7 +1347,12 @@ namespace GrannyCoop
                                " ih=" + _items.StateFingerprint() +
                                (_cfg.Role == CoopRole.Host ? " " + _arb.Status() : "") +
                                " " + DeathHold.Status() + " " + _lobby?.Status() +
-                               " " + _world.Status() + " wfp=" + _world.Fingerprint() + " " + _hide.Status() + " " + _drops.Status() + " " + _well.Status() + " " + GrannySync.Status() + " " + WorldExtras.Status());
+                               " " + _world.Status() + " wfp=" + _world.Fingerprint() + " " + _hide.Status() + " " + _drops.Status() + " " + _well.Status() + " " + GrannySync.Status() + " " + WorldExtras.Status() + " " + GrannyCrowd.Status());
+            if (_cfg != null && _cfg.GrannyAmount > 1 && _granny.HasGranny)
+            {
+                LoggerUtil.Log("COOP grannies probe: G0 " + GrannyCrowd.Describe(_granny.Native));
+                for (int gi = 0; gi < GrannyCrowd.Extras.Count; gi++) LoggerUtil.Log("COOP grannies probe: G" + (gi + 1) + " " + GrannyCrowd.Describe(GrannyCrowd.Extras[gi]));
+            }
             if (_cfg != null && _cfg.ItemDump && _net != null)
                 LoggerUtil.Log("COOP itemdump " + _items.FullDump());
         }

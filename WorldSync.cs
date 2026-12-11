@@ -629,8 +629,10 @@ namespace GrannyCoop
         public Action<byte, byte> OnHide;   // kind 6: (from, spot) a player's hiding spot (HideSync)
         public Action<byte, byte> OnRevive; // kind 12: (from, target) a teammate revived a player (v0.16.0)
         public Action<byte, byte> OnEscape; // kind 13: (from, kind) a teammate escaped (v0.16.0)
-        public Action<byte, byte> OnGrannyHit; // kind 30: (from, kind) a player hit Granny (v0.19.0)
+        public Action<byte, byte, byte> OnGrannyHit; // kind 30: (from, kind, which Granny) a player hit Granny (v0.19.0, index v0.20.0)
         public Action<byte, byte> OnWindow;    // kind 40: (from, dir) a player climbed through the window (v0.19.0)
+        public Action<byte, int> OnDay;        // kind 43: (from, day) the host's day (v0.19.2)
+        public const byte KDay = 43;
         public Action<byte, MsgReader> OnDrop;   // kinds 7-9: DropSync
         public Action<byte, MsgReader> OnWell;   // kinds 20-21: WellSync (v0.17.1)
 
@@ -640,8 +642,10 @@ namespace GrannyCoop
             if (kind == 6) { OnHide?.Invoke(r.From, r.Byte()); return; }
             if (kind == 12) { OnRevive?.Invoke(r.From, r.Byte()); return; }
             if (kind == EscapeSync.KEscape) { OnEscape?.Invoke(r.From, r.Byte()); return; }
-            if (kind == GrannySync.KHit) { OnGrannyHit?.Invoke(r.From, r.Byte()); return; }
+            if (kind == GrannySync.KHit) { byte hk = r.Byte(); byte hi = r.Byte(); OnGrannyHit?.Invoke(r.From, hk, hi); return; }
+            if (kind == GrannyCrowd.KExtras) { GrannyCrowd.OnExtras(r); return; }
             if (kind == PlayerEvents.KWindow) { OnWindow?.Invoke(r.From, r.Byte()); return; }
+            if (kind == KDay) { int d = r.Byte() | (r.Byte() << 8); OnDay?.Invoke(r.From, d); return; }
             if (kind >= WorldExtras.KCall && kind <= WorldExtras.KShared && kind != PlayerEvents.KWindow) { WorldExtras.OnMessage(kind, r); return; }
             if (kind == EscapeSync.KProgress) { uint pm = r.Byte() | ((uint)r.Byte() << 8) | ((uint)r.Byte() << 16) | ((uint)r.Byte() << 24); EscapeSync.OnProgress(pm); return; }
             if ((kind >= DropSync.KSpawn && kind <= DropSync.KDespawn) || kind == DropSync.KList) { OnDrop?.Invoke(kind, r); return; }

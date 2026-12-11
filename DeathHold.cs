@@ -150,6 +150,24 @@ namespace GrannyCoop
             finally { _passing = false; }
         }
 
+        /// <summary>v0.19.2: this game is a day behind the host's (it dropped out
+        /// while the others went on): run the game's own end of day once.</summary>
+        public static bool ForceEndDay(string why)
+        {
+            try
+            {
+                var a = UnityEngine.Object.FindObjectsByType<endDay>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+                if (a.Length == 0) return false;
+                var e = a[0];
+                _passing = true;
+                try { e.StartCoroutine(e.EndDay()); }
+                finally { _passing = false; }
+                LoggerUtil.Log("COOP deathhold: day ended to catch up (" + why + ")");
+                return true;
+            }
+            catch (Exception ex) { LoggerUtil.Log("COOP deathhold: catch-up FAILED: " + ex.Message); return false; }
+        }
+
         /// <summary>v0.16.0: a revive - the held day end is dropped, not run.</summary>
         public static void Cancel()
         {

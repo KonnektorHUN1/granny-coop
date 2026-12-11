@@ -1,12 +1,12 @@
 param([string]$Out = "D:\CoopAnything\Granny\runs\trio", [int]$Seconds = 150,
-      [string[]]$HostArgs = @("--coop-lighttest"), [string[]]$G1Args = @(), [string[]]$G2Args = @("--coop-testmove"), [switch]$Normal, [int]$KillG2At = 0, [int[]]$ShotAt = @(60, 75, 90, 110, 130))
+      [string[]]$HostArgs = @("--coop-lighttest"), [string[]]$G1Args = @(), [string[]]$G2Args = @("--coop-testmove"), [switch]$Normal, [int]$KillG2At = 0, [int[]]$ShotAt = @(60, 75, 90, 110, 130), [string[]]$G3Args = $null)
 $ErrorActionPreference = "Stop"
-$A = "D:\CoopAnything\Granny\test\A"; $B = "D:\CoopAnything\Granny\test\B"; $C = "D:\CoopAnything\Granny\test\C"
+$A = "D:\CoopAnything\Granny\test\A"; $B = "D:\CoopAnything\Granny\test\B"; $C = "D:\CoopAnything\Granny\test\C"; $D = "D:\CoopAnything\Granny\test\D"
 $dll = "D:\CoopAnything\Granny\src\bin\Release\GrannyCoop.dll"
 if (Get-Process -Name Granny -ErrorAction SilentlyContinue) { "REFUSING: Granny already running"; exit 2 }
 New-Item -ItemType Directory -Force $Out | Out-Null
 Get-ChildItem $Out -Filter *.png -ErrorAction SilentlyContinue | Remove-Item -Force
-foreach ($d in @($A, $B, $C)) { Copy-Item $dll (Join-Path $d "Mods\GrannyCoop.dll") -Force }
+foreach ($d in @($A, $B, $C, $D)) { if (-not (Test-Path $d)) { continue }; Copy-Item $dll (Join-Path $d "Mods\GrannyCoop.dll") -Force }
 
 # The test copies share the owner's PlayerPrefs: back them up, put them back after.
 $prefs = Join-Path $Out "prefs-before.reg"
@@ -62,7 +62,13 @@ $g1 = Start-Process (Join-Path $B "Granny.exe") -WorkingDirectory $B -PassThru `
 Start-Sleep -Seconds 6
 $g2 = Start-Process (Join-Path $C "Granny.exe") -WorkingDirectory $C -PassThru `
   -ArgumentList (@("--coop-join=127.0.0.1", "--coop-name=Bela") + $common + $G2Args + $win + @("-logFile", (Join-Path $C "unity-g2.log")))
-"host $($h.Id) g1 $($g1.Id) g2 $($g2.Id)"
+$g3 = $null
+if ($G3Args -ne $null) {
+    Start-Sleep -Seconds 6
+    $g3 = Start-Process (Join-Path $D "Granny.exe") -WorkingDirectory $D -PassThru `
+      -ArgumentList (@("--coop-join=127.0.0.1", "--coop-name=Cili") + $common + $G3Args + $win + @("-logFile", (Join-Path $D "unity-g3.log")))
+}
+"host $($h.Id) g1 $($g1.Id) g2 $($g2.Id)" + $(if ($g3) { " g3 $($g3.Id)" } else { "" })
 try {
     $t0 = Get-Date
     $shotAt = $ShotAt
@@ -79,7 +85,7 @@ try {
         if ($h.HasExited -or $g1.HasExited) { "a game exited early"; break }
     }
 } finally {
-    foreach ($p in @($h, $g1, $g2)) { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
+    foreach ($p in @($h, $g1, $g2, $g3)) { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force } }
     Start-Sleep -Seconds 2
     & reg delete "HKCU\Software\DVloper\Granny" /f | Out-Null
     cmd /c "reg import `"$prefs`" >nul 2>nul"
@@ -89,3 +95,4 @@ Copy-Item (Join-Path $A "MelonLoader\Latest.log") (Join-Path $Out "host.log") -F
 Copy-Item (Join-Path $B "MelonLoader\Latest.log") (Join-Path $Out "anna.log") -Force
 Copy-Item (Join-Path $C "MelonLoader\Latest.log") (Join-Path $Out "bela.log") -Force
 "logs in $Out"
+if ($g3) { Copy-Item (Join-Path $D "MelonLoader\Latest.log") (Join-Path $Out "cili.log") -Force }

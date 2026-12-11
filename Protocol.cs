@@ -37,8 +37,9 @@ namespace GrannyCoop
         // player id (host 0, guests 1 and 2) after the sequence number; the host
         // forwards a guest's messages to the other guest unchanged.
         // v6 (0.19.0): Granny carries her animation clip and whom she chases.
-        public const byte Version = 6;
-        public const int MaxPlayers = 3;
+        // v7 (0.20.0): four players, extra Grannies (Granny multiplier).
+        public const byte Version = 7;
+        public const int MaxPlayers = 4;
         public const int MaxDatagram = 1024;
 
         // State flags

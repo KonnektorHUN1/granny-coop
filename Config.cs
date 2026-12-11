@@ -31,6 +31,8 @@ namespace GrannyCoop
         public bool GrannyHitTest;
         public bool ExtrasTest;
         public bool BodyTest;
+        public int GrannyAmount;     // QA (v0.20.0): --coop-grannies=N, the host's Granny amount
+        public bool ShotgunTest;     // QA (v0.19.2): put shotgun part 2 on the table at 60 s
         public bool KeyTest;         // QA (v0.19.1): the mother's key appears at 100 s
         public bool KeyPick;         // QA (v0.19.1): and is picked up here at 115 s        // QA (v0.19.0): fall at 45 s, climb out of the window at 60 s      // QA (v0.19.0): elevator, tile, cogwheels, trap, dart on this end   // QA (v0.19.0): 100 s into the scene, this end's Granny is hit by the shotgun   // QA (v0.17.2): the host simulates 4 s of cranking 40 s after the well binds
         public bool ItemDump;
@@ -112,6 +114,7 @@ namespace GrannyCoop
                 else if (a == "coop-extrastest") cfg.ExtrasTest = true;
                 else if (a == "coop-bodytest") cfg.BodyTest = true;
                 else if (a == "coop-keytest") cfg.KeyTest = true;
+                else if (a == "coop-shotguntest") cfg.ShotgunTest = true;
                 else if (a == "coop-keypick") { cfg.KeyTest = true; cfg.KeyPick = true; }
                 else if (a == "coop-itemdump") cfg.ItemDump = true;
                 else if (a == "coop-lure") cfg.Lure = true;
@@ -150,6 +153,8 @@ namespace GrannyCoop
                     cfg.CatchTest = true;
                     cfg.CatchTestAt = cta;
                 }
+                else if (a.StartsWith("coop-grannies=", StringComparison.OrdinalIgnoreCase) && int.TryParse(a.Substring("coop-grannies=".Length), out var gn))
+                    cfg.GrannyAmount = gn;
                 else if (a.StartsWith("coop-join=", StringComparison.OrdinalIgnoreCase))
                 {
                     cfg.Role = CoopRole.Join;

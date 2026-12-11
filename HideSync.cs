@@ -29,6 +29,7 @@ namespace GrannyCoop
             public float LidClosedX, LidOpenX;
             public Transform BedCam;   // v0.17.0: beds only, where the hider's eye is
             public Transform View;     // v0.19.0: the hiding view's camera (beds, coffins, car)
+            public bool Open;          // v0.20.0: several players may be in it at once (the car)
         }
 
         private readonly List<Spot> _spots = new List<Spot>();
@@ -117,7 +118,7 @@ namespace GrannyCoop
                 foreach (var b in UnityEngine.Object.FindObjectsByType<coffinButtonBackyard>(FindObjectsInactive.Include, FindObjectsSortMode.None))
                 { var x = b; _spots.Add(new Spot { Name = "coffinBY", Script = x, Hiding = () => x.PlayerHiding, Lid = x.coffinLock, LidClosedX = x.lockRotXUpp, LidOpenX = x.lockRotXNer, View = CamOf(x.underBedCam) }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
                 foreach (var b in UnityEngine.Object.FindObjectsByType<insideCarButton>(FindObjectsInactive.Include, FindObjectsSortMode.None))
-                { var x = b; _spots.Add(new Spot { Name = "car", Script = x, Hiding = () => x.PlayerHiding, View = CamOf(x.underBedCam) }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
+                { var x = b; _spots.Add(new Spot { Name = "car", Script = x, Hiding = () => x.PlayerHiding, View = CamOf(x.underBedCam), Open = true }); AddViews(x.inCoffin, x.underBedCam, x.playerPosition); }
                 var sb = new System.Text.StringBuilder();
                 foreach (var s in _spots) sb.Append(' ').Append(s.Name).Append(s.Lid != null ? "(lid)" : "");
                 LoggerUtil.Log("COOP hide: " + _spots.Count + " spots:" + sb);
@@ -190,7 +191,9 @@ namespace GrannyCoop
                 try
                 {
                     // Taken: nobody else can hide here (unless we already are).
-                    if (Local != spot) s.Script.enabled = false;
+                    // v0.20.0 (owner request): the car is also the car escape, so it
+                    // stays open to everyone - nobody is locked out of driving away.
+                    if (Local != spot && !s.Open) s.Script.enabled = false;
                     if (s.Lid != null)
                     {
                         var e = s.Lid.transform.localEulerAngles;
